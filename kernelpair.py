@@ -289,11 +289,58 @@ def review(root):
     return compare(samples, p["margin"])
 
 
+def read_blocks(path):
+    """Import a long-form CSV. A block id identifies one run of every case."""
+    fields = {"case", "block", "role", "input", "setup", "ms"}
+    data = {}
+    blocks = set()
+    cases = set()
+    inputs = {}
+    setups = set()
+    with path.open(newline="") as f:
+        reader = csv.DictReader(f, strict=True)
+        header = reader.fieldnames or []
+        require(
+            set(header) == fields and len(header) == len(fields),
+            "expected case, block, role, input, setup, ms",
+        )
+        for row in reader:
+            require(
+                None not in row and all(v and v.strip() == v for v in row.values()),
+                f"invalid row at line {reader.line_num}",
+            )
+            case, block, role = row["case"], row["block"], row["role"]
+            require(role in ROLES, f"unexpected role {role}")
+            key = case, block, role
+            require(key not in data, f"duplicate measurement {key}")
+            require(
+                inputs.setdefault((case, block), row["input"]) == row["input"],
+                f"input mismatch for {case}, block {block}",
+            )
+            data[key] = float(row["ms"])
+            cases.add(case)
+            blocks.add(block)
+            setups.add(row["setup"])
+    require(len(setups) == 1, "need one consistent setup")
+    require(
+        len(data) == len(blocks) * len(cases) * len(ROLES),
+        "missing measurement in paired grid",
+    )
+    order = sorted(blocks)
+    return {
+        case: tuple([data[case, i, role] for i in order] for role in ROLES)
+        for case in cases
+    }
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="action", required=True)
     sub.add_parser("audit").add_argument("file", type=Path)
     sub.add_parser("review").add_argument("directory", type=Path)
+    b = sub.add_parser("blocks", help="compare timings by explicit block ID")
+    b.add_argument("file", type=Path)
+    b.add_argument("--margin", type=float, default=2)
     k = sub.add_parser("timings")
     k.add_argument("file", type=Path)
     k.add_argument(
@@ -315,6 +362,12 @@ def main():
     }.items():
         c.add_argument("--" + name, type=type(default), default=default)
     args = ap.parse_args()
+    if args.action == "blocks":
+        samples = read_blocks(args.file)
+        print(
+            "Timing only, in milliseconds. Paired by block ID, with matching setup and input labels."
+        )
+        return compare(samples, args.margin)
     if args.action == "timings":
         raw = json.loads(args.file.read_text())
         require(len(set(args.keys)) == 3, "need three distinct keys")

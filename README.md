@@ -66,3 +66,22 @@ establish output correctness, provenance or actual order.
 
 Run tests with `python3 -m unittest discover -s tests`. The process test uses
 a stand-in executable. No GPU results have been collected with this pilot.
+
+## Import timings from another harness
+
+Run `python3 kernelpair.py blocks trial.csv` to pair rows by ID even when
+workers finish out of order. Use one row per case, block and role. Repeat
+the following pattern for at least 12 distinct blocks, with every case
+present in each block.
+
+```csv
+case,block,role,input,setup,ms
+square,1,base,seed17,device0-fp32,10.4
+square,1,control,seed17,device0-fp32,10.3
+square,1,candidate,seed17,device0-fp32,8.8
+```
+
+Use distinct input labels for distinct data and one setup label covering
+hardware, precision and timing boundaries. The importer checks label equality,
+duplicate rows and incomplete blocks. It cannot detect a case omitted from
+all blocks or verify labels independently. Check numerical correctness separately.
