@@ -25,8 +25,12 @@ def register(sub):
     run.add_argument("--warmup", type=int, default=10)
     replay = sub.add_parser("hf-review", help="replay a saved hf-run offline")
     replay.add_argument("directory", type=Path)
-    for cmd in (run, replay):
-        cmd.add_argument("--margin", type=float, default=2)
+    run.add_argument("--margin", type=float, default=2)
+    replay.add_argument(
+        "--margin",
+        type=float,
+        help="require the saved margin, or set it for a legacy plan without one",
+    )
     return run, replay
 
 
@@ -57,7 +61,8 @@ def run_hf(args, schedule, compare, digest, **criteria):
         manifest = parse((root / "complete.json").read_text())
         if manifest["plan"] != digest(meta):
             raise ValueError("plan changed")
-    if plan.get("margin", args.margin) != args.margin:
+    margin = plan.get("margin", 2 if args.margin is None else args.margin)
+    if args.margin is not None and args.margin != margin:
         raise ValueError("requested margin differs from collection plan")
     criteria = plan_criteria(plan, criteria, collecting=collecting)
     blocks = plan["blocks"]
@@ -70,7 +75,8 @@ def run_hf(args, schedule, compare, digest, **criteria):
         or blocks % 6
         or plan["iterations"] < 1
         or plan["warmup"] < 0
-        or not 0 < args.margin < 100
+        or type(margin) not in (float, int)
+        or not 0 < margin < 100
     ):
         raise ValueError("invalid settings, use 12 to 996 blocks in multiples of six")
     orders = list(schedule(blocks, plan["seed"]))
@@ -170,6 +176,4 @@ def run_hf(args, schedule, compare, digest, **criteria):
         print("Same reported kernel revision. Treat this as a repeatability check.")
         if criteria.get("faster"):
             raise ValueError("a speedup claim requires distinct kernel revisions")
-    return compare(
-        samples, args.margin, orders=[roles for _, roles in orders], **criteria
-    )
+    return compare(samples, margin, orders=[roles for _, roles in orders], **criteria)

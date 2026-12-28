@@ -55,7 +55,9 @@ because the order of rows need not reflect execution order.
 
 Choose `hf` for Hugging Face runs or `gemm` for native CUDA runs.
 For GEMM, use a size such as `1024` as the target and set the action's
-margin to match the saved plan. The dispatch workflow uses 2%.
+margin to match the saved plan. The dispatch workflow defaults to 2%. Enter the recorded percentage for other margins.
+Local replay uses the stored value unless you explicitly require a match.
+For older Hugging Face plans without a margin, local replay defaults to 2%.
 The composite action in action.yml replays saved evidence on Linux with
 Python 3.11+. Use a trusted checkout of KernelPair and keep downloaded
 evidence outside the checkout. The manually dispatched workflow in

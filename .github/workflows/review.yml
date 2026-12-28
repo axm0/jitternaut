@@ -11,6 +11,11 @@ on:
         type: choice
         options: [hf, gemm]
         default: hf
+      margin:
+        description: Expected margin in percent, matching the saved plan
+        type: string
+        required: true
+        default: '2'
       control:
         description: Optional unchanged workload that must stay within margin
         type: string
@@ -40,5 +45,6 @@ jobs:
         with:
           format: ${{ inputs.format }}
           directory: ${{ runner.temp }}/evidence
+          margin: ${{ inputs.margin }}
           require-tie: ${{ inputs.control }}
           require-faster: ${{ inputs.target }}

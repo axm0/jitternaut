@@ -49,13 +49,13 @@ file.write_text(json.dumps(row))
             *criteria,
         )
 
-    def action(self, target, ties=""):
+    def action(self, target, ties="", margin="2"):
         return subprocess.run(
             [sys.executable, "-I", ROOT / "action_review.py"],
             env={
                 **os.environ,
                 "KP_DIR": str(self.run_dir),
-                "KP_MARGIN": "2",
+                "KP_MARGIN": margin,
                 "KP_TARGETS": target,
                 "KP_TIES": ties,
                 "GITHUB_STEP_SUMMARY": str(self.root / "summary"),
@@ -63,6 +63,17 @@ file.write_text(json.dumps(row))
             check=False,
             capture_output=True,
             text=True,
+        )
+
+    def test_nondefault_margin(self):
+        run = self.collect("--margin", "1.25")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("±1.25%", run.stdout)
+        self.assertEqual(cli("hf-review", self.run_dir).stdout, run.stdout)
+        self.assertEqual(self.action("").returncode, 2)
+        self.assertEqual(self.action("", margin="1.25").returncode, 0)
+        self.assertIn(
+            "requested margin", cli("hf-review", self.run_dir, "--margin", "5").stderr
         )
 
     def test_saved_tie(self):
