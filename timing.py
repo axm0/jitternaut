@@ -40,11 +40,13 @@ def reference(study):
     n = len(study["cases"][0]["blocks"])
     if type(margin) not in (float, int) or not 0 < margin < 100 or not 12 <= n <= 1000:
         raise ValueError("invalid margin or sample size")
+    ties = set(study.get("ties", []))
     names = {case["name"] for case in study["cases"]}
     if (
         len(names) != len(study["cases"])
         or any(not name.strip() for name in names)
-        or (set(study["required"]) | set(study["faster"])) - names
+        or (set(study["required"]) | set(study["faster"]) | ties) - names
+        or ties.intersection(study["faster"])
     ):
         raise ValueError("invalid case coverage")
     findings = []
@@ -111,6 +113,8 @@ def reference(study):
             targets.discard(case["name"])
         elif verdict != "within margin" and not status:
             status = 2
+        if verdict == "within margin":
+            ties.discard(case["name"])
         findings.append(
             {
                 "name": case["name"],
@@ -134,11 +138,14 @@ def reference(study):
         "margin": margin,
         "cases": findings,
         "unmet": sorted(targets),
-        "exit": status or (2 if targets else 0),
+        "unmet_ties": sorted(ties),
+        "exit": status or (2 if targets or ties else 0),
     }
 
 
 def native(study, engine):
+    if not study.get("ties"):
+        study = {k: v for k, v in study.items() if k != "ties"}
     p = subprocess.run(
         [str(engine)],
         input=json.dumps(study, allow_nan=False),
@@ -150,6 +157,10 @@ def native(study, engine):
     if p.stderr or p.returncode not in (0, 1, 2):
         raise ValueError(p.stderr.strip() or "native engine failed")
     report = parse(p.stdout)
+    if not study.get("ties"):
+        report.setdefault("unmet_ties", [])
+    elif "unmet_ties" not in report:
+        raise ValueError("engine does not support required ties")
     if (
         report["schema"] != 2
         or report["exit"] != p.returncode
@@ -201,12 +212,16 @@ def render(report):
                 print(
                     "Control interval exceeds the margin. Check order effects and plan a fresh fixed-size run."
                 )
+    if report.get("unmet_ties"):
+        print(
+            "Required equivalence not established for", ", ".join(report["unmet_ties"])
+        )
     if report["unmet"]:
         print("Speedup not established for", ", ".join(report["unmet"]))
     return report["exit"]
 
 
-def compare(samples, margin, *, faster=(), required=(), engine=None):
+def compare(samples, margin, *, faster=(), required=(), ties=(), engine=None):
     if engine == "":
         raise ValueError("empty engine path")
     if type(margin) not in (float, int) or not 0 < margin < 100 or not samples:
@@ -214,13 +229,14 @@ def compare(samples, margin, *, faster=(), required=(), engine=None):
     names = set(map(str, samples))
     if len(names) != len(samples) or any(not name.strip() for name in names):
         raise ValueError("duplicate or empty case")
-    missing = (set(faster) | set(required)) - names
+    missing = (set(faster) | set(required) | set(ties)) - names
     if missing:
         raise ValueError(f"missing required cases: {sorted(missing)}")
     study = {
         "schema": 2,
         "margin": margin,
         "required": list(required),
+        "ties": list(ties),
         "faster": list(faster),
         "cases": [],
     }
@@ -245,3 +261,33 @@ def compare(samples, margin, *, faster=(), required=(), engine=None):
     for row, series in zip(report["cases"], sorted(samples.items()), strict=True):
         row["times"] = " / ".join(f"{middle(sorted(x)):.5g}" for x in series[1])
     return render(report)
+
+
+def plan_criteria(plan, requested, *, collecting=False, names=None):
+    """Keep collection requirements on replay. Reviewers may add stricter ones."""
+    keys = ("faster", "ties", "required")
+    saved = plan.get("criteria", {k: [] for k in keys})
+    if not isinstance(saved, dict) or set(saved) != set(keys):
+        raise ValueError("invalid plan criteria")
+    policy = {}
+    for key in keys:
+        if not isinstance(saved[key], list) or any(
+            not isinstance(v, str) or not v.strip() for v in saved[key]
+        ):
+            raise ValueError("invalid saved case name")
+        supplied = requested.get(key, ())
+        if not isinstance(supplied, (list, tuple, set, frozenset)) or any(
+            not isinstance(v, str) for v in supplied
+        ):
+            raise ValueError("expected a collection of case names")
+        combined = set(saved[key]).union(supplied)
+        if any(not v.strip() for v in combined):
+            raise ValueError("empty case name")
+        if names is not None and combined - set(names):
+            raise ValueError(f"missing required cases: {sorted(combined - set(names))}")
+        policy[key] = sorted(combined)
+    if set(policy["ties"]).intersection(policy["faster"]):
+        raise ValueError("a case cannot require both a speedup and a tie")
+    if collecting:
+        plan["criteria"] = policy
+    return {**requested, **policy}

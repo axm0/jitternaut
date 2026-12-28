@@ -1,0 +1,171 @@
+"""Run or audit a fixed interleaved CPU calibration, retaining every observation."""
+
+import argparse
+import itertools
+import random
+import statistics
+import subprocess
+from collections import Counter
+from pathlib import Path
+
+from sensitivity import EFFECTS, ORDERS, rows
+from timing import reference
+
+LENGTHS = (128, 512, 2048)
+
+
+def schedule():
+    orders = list(itertools.permutations(LENGTHS)) * 2
+    random.Random(205).shuffle(orders)
+    for launch, order in enumerate(orders):
+        for inner in order:
+            yield launch, inner
+
+
+def collect(root):
+    root.mkdir(parents=True, exist_ok=False)
+    for launch, inner in schedule():
+        with (root / f"{inner}-{launch}.jsonl").open("x") as out:
+            subprocess.run(
+                [
+                    "target/release/examples/sensitivity",
+                    "stability",
+                    str(launch),
+                    str(inner),
+                ],
+                stdout=out,
+                check=True,
+            )
+
+
+def replay_pair(row):
+    if "paced" in row or row["seed"] != 856234 + row["launch"]:
+        raise ValueError("unexpected measurement protocol")
+    wall = row["wall"]
+    thread = row["thread"]
+    orders = row["order"]
+    if len(orders) != 48 or len(wall) != 2 or len(thread) != 2:
+        raise ValueError("incomplete pair")
+    for i in range(0, 48, 6):
+        group = orders[i : i + 6]
+        if Counter(x[0] for x in group) != {0: 3, 1: 3} or any(
+            {tuple(x[j]) for x in group} != ORDERS for j in (1, 2)
+        ):
+            raise ValueError("unbalanced order")
+    for data in (wall, thread):
+        if any(len(side) != 48 or any(len(t) != 3 for t in side) for side in data):
+            raise ValueError("bad timing shape")
+    if any(type(v) != int or v < 0 for side in thread for t in side for v in t):
+        raise ValueError("invalid thread time")
+    result = reference(
+        {
+            "schema": 2,
+            "required": [],
+            "faster": [],
+            "ties": ["sentinel"],
+            "margin": 2,
+            "cases": [
+                {"name": name, "blocks": xs}
+                for name, xs in zip(("sentinel", "test"), wall, strict=True)
+            ],
+        }
+    )
+    if (
+        result["exit"] != row["exit"]
+        or [r["verdict"] for r in result["cases"]] != row["verdict"]
+    ):
+        raise ValueError("Rust and Python disagree")
+    return result["cases"]
+
+
+def summarize(root):
+    seen = set()
+    counts = Counter()
+    stable = Counter()
+    control = Counter()
+    slow = Counter()
+    qos = set()
+    pairing = {}
+    baseline = {n: [] for n in LENGTHS}
+    expected = {
+        (launch, inner, trial, effect)
+        for launch, inner in schedule()
+        for trial in range(10)
+        for effect in EFFECTS
+    }
+    for launch, inner in schedule():
+        for row in rows(root / f"{inner}-{launch}.jsonl"):
+            effect = row["work_pct"]
+            key = (launch, inner, row["trial"], effect)
+            if (
+                (row["launch"], row["inner"]) != (launch, inner)
+                or key not in expected
+                or key in seen
+            ):
+                raise ValueError("unexpected trial")
+            seen.add(key)
+            aa, test = replay_pair(row)
+            qos.add(row["qos"])
+            if (
+                pairing.setdefault((launch, key[2], effect), row["order"])
+                != row["order"]
+            ):
+                raise ValueError("unmatched schedules")
+            control[inner, aa["verdict"]] += 1
+            slow[inner] += aa["slow_blocks"]
+            good = aa["verdict"] == "within margin"
+            counts[inner, effect, test["verdict"]] += 1
+            if good:
+                stable[inner, effect, test["verdict"]] += 1
+            for w, t in zip(row["wall"][0], row["thread"][0], strict=True):
+                baseline[inner].extend(zip(w, t, strict=True))
+    if seen != expected:
+        raise ValueError("incomplete run")
+    print("Observed thread QoS codes (0 if unavailable)", sorted(qos))
+    for inner, data in baseline.items():
+        print(
+            inner,
+            "A/A results out of 720",
+            {v: n for (k, v), n in control.items() if k == inner},
+        )
+        print(
+            "Control candidate over both baselines by more than 2% in",
+            slow[inner],
+            "of 34560 blocks",
+        )
+        med = statistics.median(w for w, _ in data)
+        spikes = [(w, t) for w, t in data if w >= 2 * med]
+        print(
+            f"{inner} steps, baseline median {med:.0f} ns, {len(spikes)} observations >= 2x median"
+        )
+        if all(t for _, t in data):
+            print(
+                "Of those, wall minus thread time exceeded half the duration in",
+                sum(w > 2 * t for w, t in spikes),
+            )
+        for effect in EFFECTS:
+
+            def subset(counter, inner=inner, effect=effect):
+                return {
+                    v: n
+                    for (i, e, v), n in counter.items()
+                    if (i, e) == (inner, effect)
+                }
+
+            print(
+                effect,
+                "all out of 120",
+                subset(counts),
+                "also passed A/A",
+                subset(stable),
+            )
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("directory", type=Path)
+    cli.add_argument("--collect", action="store_true")
+    args = cli.parse_args()
+    if args.collect:
+        collect(args.directory)
+    summarize(args.directory)

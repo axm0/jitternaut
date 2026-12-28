@@ -10,6 +10,8 @@ pub struct Study {
     pub margin: f64,
     pub required: Vec<String>,
     pub faster: Vec<String>,
+    #[serde(default)]
+    pub ties: Vec<String>,
     pub cases: Vec<Case>,
 }
 
@@ -28,6 +30,7 @@ pub struct Report {
     pub blocks: usize,
     pub cases: Vec<Finding>,
     pub unmet: Vec<String>,
+    pub unmet_ties: Vec<String>,
     pub exit: u8,
 }
 #[derive(Serialize, Debug, PartialEq)]
@@ -189,12 +192,21 @@ pub fn evaluate(study: Study) -> Result<Report, String> {
             return Err("empty or duplicate case".into());
         }
     }
-    for name in study.required.iter().chain(&study.faster) {
+    for name in study
+        .required
+        .iter()
+        .chain(&study.faster)
+        .chain(&study.ties)
+    {
         if !names.contains(name) {
             return Err(format!("missing required case {name}"));
         }
     }
     let mut targets: BTreeSet<_> = study.faster.into_iter().collect();
+    let mut ties: BTreeSet<_> = study.ties.into_iter().collect();
+    if !targets.is_disjoint(&ties) {
+        return Err("a case cannot require both a speedup and a tie".into());
+    }
     let mut cases = Vec::new();
     let mut exit = 0;
     for case in study.cases {
@@ -204,13 +216,15 @@ pub fn evaluate(study: Study) -> Result<Report, String> {
             "faster" => {
                 targets.remove(&row.name);
             }
-            "within margin" => (),
+            "within margin" => {
+                ties.remove(&row.name);
+            }
             _ if exit == 0 => exit = 2,
             _ => (),
         }
         cases.push(row);
     }
-    if !targets.is_empty() && exit == 0 {
+    if !(targets.is_empty() && ties.is_empty()) && exit == 0 {
         exit = 2
     }
     Ok(Report {
@@ -218,6 +232,7 @@ pub fn evaluate(study: Study) -> Result<Report, String> {
         margin,
         blocks: n,
         cases,
+        unmet_ties: ties.into_iter().collect(),
         unmet: targets.into_iter().collect(),
         exit,
     })

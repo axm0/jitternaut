@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from evidence import parse
-from timing import compare
+from timing import compare, plan_criteria
 
 STAGES = ["0_naive", "1_coalesced", "2_smem_tiled", "3_reg_tiled", "4_vectorized"]
 SIZES = (1024, 2048, 4096)
@@ -98,7 +98,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def collect(args):
+def collect(args, **criteria):
     root = args.directory
     binaries = [args.base.resolve(strict=True), args.candidate.resolve(strict=True)]
     fingerprints = [digest(p) for p in binaries]
@@ -115,6 +115,9 @@ def collect(args):
         "setup": args.setup,
     }
     validate(plan)
+    criteria = plan_criteria(
+        plan, criteria, collecting=True, names=set(map(str, plan["sizes"]))
+    )
     root.mkdir(parents=True, exist_ok=False)
     (root / "plan.json").write_text(json.dumps(plan, indent=2))
     log = root / "order.jsonl"
@@ -148,7 +151,7 @@ def collect(args):
     require([digest(p) for p in binaries] == fingerprints, "binary changed during run")
     require(digest(root / "plan.json") == plan_id, "plan changed during collection")
     (root / "complete").write_text(plan_id)
-    return review(root)
+    return review(root, **criteria)
 
 
 def validate(p):
@@ -182,6 +185,7 @@ def review(root, *, margin=None, **criteria):
     )
     p = parse((root / "plan.json").read_text())
     validate(p)
+    criteria = plan_criteria(p, criteria, names=set(map(str, p["sizes"])))
     require(
         margin is None or margin == p["margin"],
         "requested margin differs from the collection plan",
@@ -319,7 +323,7 @@ def main():
         c.add_argument("--" + name, type=type(default), default=default)
     import hf_runs
 
-    for cmd in (b, k, review_cmd, *hf_runs.register(sub)):
+    for cmd in (c, b, k, review_cmd, *hf_runs.register(sub)):
         cmd.add_argument(
             "--engine", help="path to a trusted KernelPair Rust executable"
         )
@@ -331,6 +335,13 @@ def main():
             help="require a clear improvement for this case, repeatable",
         )
         cmd.add_argument(
+            "--require-tie",
+            action="append",
+            default=[],
+            metavar="CASE",
+            help="require this control case to be within margin, repeatable",
+        )
+        cmd.add_argument(
             "--require-case",
             action="append",
             default=[],
@@ -338,10 +349,11 @@ def main():
             help="require coverage of this case, repeatable",
         )
     args = ap.parse_args()
-    if args.action in ("blocks", "timings", "review", "hf-run", "hf-review"):
+    if args.action in ("collect", "blocks", "timings", "review", "hf-run", "hf-review"):
         criteria = {
             "faster": args.require_faster,
             "required": args.require_case,
+            "ties": args.require_tie,
             "engine": args.engine,
         }
     if args.action in ("hf-run", "hf-review"):
@@ -366,7 +378,7 @@ def main():
             **criteria,
         )
     if args.action == "collect":
-        return collect(args)
+        return collect(args, **criteria)
     if args.action == "review":
         return review(args.directory, margin=args.margin, **criteria)
     return audit(args.file)

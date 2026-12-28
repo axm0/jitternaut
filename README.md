@@ -114,6 +114,21 @@ limit). This trusts the harness and the supplied setup. It cannot verify
 physical device identity, compiler flags, identical input generation across
 revisions, or every timed output. Digests catch accidental changes.
 
+## Check an unchanged workload
+
+If your benchmark includes an unchanged case, require it to stay within
+the predeclared margin in the same run. For example, with case names
+`unchanged` and `optimized` in a paired CSV, run
+
+```sh
+python3 kernelpair.py blocks trial.csv --require-tie unchanged --require-faster optimized
+```
+
+A speedup on the unchanged case now requires review. A confirmed slowdown
+still exits 1. The option checks a supplied case and cannot verify that its
+implementation or input was identical. See the [stability experiment](calibration/STABILITY.md)
+for the cost of requiring a tie on a noisy machine.
+
 ## Reading the report
 
 For each block compute the percentage change in elapsed time. Negative is

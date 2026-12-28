@@ -75,3 +75,10 @@ policy, 1 means regression and 2 means insufficient or invalid evidence.
 Invalid input produces a diagnostic on stderr. The binary cannot infer
 missing workloads unless the reviewer lists them. No code is loaded from
 the measurements. Only use a trusted executable for the engine option.
+
+The optional schema 2 field `ties` lists controls that must receive the
+within-margin verdict. The response lists `unmet_ties`. The CLI omits the
+field for ordinary requests so existing schema 2 binaries can still replay
+those. A request with ties requires a compatible binary. All cases share
+the same familywise correction. Collection plans preserve these constraints
+and permit additional reviewer requirements.

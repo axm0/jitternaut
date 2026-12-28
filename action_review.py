@@ -18,6 +18,7 @@ def main():
     ]
     for key, flag in (
         ("KP_TARGETS", "--require-faster"),
+        ("KP_TIES", "--require-tie"),
         ("KP_REQUIRED", "--require-case"),
     ):
         args.extend(

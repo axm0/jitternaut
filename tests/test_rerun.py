@@ -33,7 +33,7 @@ file.write_text(json.dumps(row))
         self.runner.chmod(0o700)
         (self.root / "new").mkdir()
 
-    def collect(self, **options):
+    def collect(self, *criteria, **options):
         (self.root / "new/options").write_text(json.dumps(options))
         return cli(
             "hf-run",
@@ -46,9 +46,10 @@ file.write_text(json.dumps(row))
             self.runner,
             "--seed",
             "72",
+            *criteria,
         )
 
-    def action(self, target):
+    def action(self, target, ties=""):
         return subprocess.run(
             [sys.executable, "-I", ROOT / "action_review.py"],
             env={
@@ -56,12 +57,20 @@ file.write_text(json.dumps(row))
                 "KP_DIR": str(self.run_dir),
                 "KP_MARGIN": "2",
                 "KP_TARGETS": target,
+                "KP_TIES": ties,
                 "GITHUB_STEP_SUMMARY": str(self.root / "summary"),
             },
             check=False,
             capture_output=True,
             text=True,
         )
+
+    def test_saved_tie(self):
+        r = self.collect("--require-tie", "Test.relu")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("Required equivalence", r.stdout)
+        self.assertEqual(cli("hf-review", self.run_dir).stdout, r.stdout)
+        self.assertEqual(self.action("").returncode, 2)
 
     def test_replay(self):
         r = self.collect()
@@ -71,6 +80,7 @@ file.write_text(json.dumps(row))
         self.runner.unlink()
         self.assertEqual(cli("hf-review", self.run_dir).stdout, r.stdout)
         self.assertEqual(self.action("Test.relu").returncode, 0)
+        self.assertEqual(self.action("", "Test.relu").returncode, 2)
         self.assertEqual(self.action("missing").returncode, 2)
         (self.run_dir / "001-base.jsonl").write_text("{}")
         self.assertIn("content changed", cli("hf-review", self.run_dir).stderr)

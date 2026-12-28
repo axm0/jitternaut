@@ -13,6 +13,9 @@ inputs:
   require-faster:
     description: Cases that must improve, one per line
     default: ''
+  require-tie:
+    description: Control cases that must remain within margin, one per line
+    default: ''
   require-case:
     description: Required cases, one per line
     default: ''
@@ -26,5 +29,6 @@ runs:
         KP_DIR: ${{ inputs.directory }}
         KP_MARGIN: ${{ inputs.margin }}
         KP_TARGETS: ${{ inputs.require-faster }}
+        KP_TIES: ${{ inputs.require-tie }}
         KP_REQUIRED: ${{ inputs.require-case }}
       run: python3 -I "$GITHUB_ACTION_PATH/action_review.py"

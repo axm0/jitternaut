@@ -92,7 +92,7 @@ class TestPair(unittest.TestCase):
         self.assertEqual(interval(list(range(12)), 1), (5.5, 2, 9))
         self.assertEqual(interval(list(range(12)), 9), (5.5, 0, 11))
 
-    def run_fixture(self, change=lambda s: s):
+    def run_fixture(self, change=lambda s: s, **criteria):
         def mock(cmd, **kwargs):
             stage = k.STAGES[int(cmd[cmd.index("--stage") + 1])]
             target = Path(cmd[-1])
@@ -109,7 +109,7 @@ class TestPair(unittest.TestCase):
             target.write_text(change(txt) if target.name == "3-candidate.csv" else txt)
 
         with patch.object(k.subprocess, "run", side_effect=mock):
-            return k.collect(self.args)
+            return k.collect(self.args, **criteria)
 
     def test_native_wrong_answer(self):
         with patch.object(
@@ -125,6 +125,17 @@ class TestPair(unittest.TestCase):
         self.assertEqual(k.review(self.folder), 0)
         with self.assertRaises(FileExistsError):
             self.run_fixture()
+
+    def test_tie_survives_replay(self):
+        self.assertEqual(self.run_fixture(ties=["1024"]), 2)
+        self.assertEqual(k.review(self.folder), 2)
+        with self.assertRaises(ValueError):
+            k.review(self.folder, faster=["1024"])
+
+    def test_unknown_tie_before_collection(self):
+        with self.assertRaises(ValueError):
+            k.collect(self.args, ties=["4096"])
+        self.assertFalse(self.folder.exists())
 
     def test_single_wrong_element(self):
         self.assertEqual(self.run_fixture(lambda s: s.replace("8.01e-05", "0.002")), 1)

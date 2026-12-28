@@ -27,8 +27,11 @@ authenticate the producer or guarantee matching physical devices, inputs or
 correctness of timed outputs. Raw exports can contain local paths and machine
 details. Inspect before sharing.
 
-The replay command uses no benchmark code or GPU. Pass the same margin and
-required cases on replay. These are reviewer choices. Only a complete
+The replay command uses no benchmark code or GPU. Use the recorded margin on replay. New plans retain required cases,
+speedup targets and unchanged controls. Reviewers may add requirements.
+Older artifacts without saved requirements still need explicit review flags.
+Use `--require-tie NAME` for an unchanged workload, or `require-tie` in
+the action. A case cannot require both equivalence and a speedup. Only a complete
 directory with plan.json, complete.json and every JSONL file can be reviewed.
 An inconclusive result exits 2 and can still have a complete artifact.
 A failed CLI invocation stops collection and leaves incomplete evidence.

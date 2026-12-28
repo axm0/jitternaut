@@ -6,6 +6,7 @@ fn study(n: usize, row: [f64; 3]) -> Study {
         margin: 2.,
         required: vec![],
         faster: vec![],
+        ties: vec![],
         cases: vec![Case {
             name: "tile".to_string(),
             blocks: vec![row; n],

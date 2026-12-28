@@ -126,3 +126,27 @@ class Engine(unittest.TestCase):
                 reference(study)
             with self.assertRaises(ValueError):
                 native(study, ENGINE)
+
+    def test_require_tie(self):
+        for speed, expected in [(95, 2), (100, 0), (105, 1)]:
+            s = {
+                "schema": 2,
+                "margin": 2,
+                "required": [],
+                "faster": ["test"],
+                "ties": ["control"],
+                "cases": [
+                    {"name": "control", "blocks": [[100, 100, speed]] * 48},
+                    {"name": "test", "blocks": [[100, 100, 95]] * 48},
+                ],
+            }
+            r = native(s, ENGINE)
+            self.assertEqual(r, reference(s))
+            self.assertEqual(r["exit"], expected)
+            self.assertEqual(r["unmet_ties"], [] if speed == 100 else ["control"])
+        for tie in ("test", "absent"):
+            s["ties"] = [tie]
+            with self.assertRaises(ValueError):
+                reference(s)
+            with self.assertRaises(ValueError):
+                native(s, ENGINE)

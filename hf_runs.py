@@ -8,6 +8,7 @@ from pathlib import Path
 
 from evidence import parse
 from hf_audit import CONTEXT, read_run
+from timing import plan_criteria
 
 
 def register(sub):
@@ -44,6 +45,7 @@ def run_hf(args, schedule, compare, digest, **criteria):
             raise ValueError("expected two local directories")
         plan = {
             "schema": "hf-1",
+            "margin": args.margin,
             "seed": args.seed if args.seed is not None else secrets.randbits(32),
             "blocks": args.blocks,
             "iterations": args.iterations,
@@ -55,6 +57,9 @@ def run_hf(args, schedule, compare, digest, **criteria):
         manifest = parse((root / "complete.json").read_text())
         if manifest["plan"] != digest(meta):
             raise ValueError("plan changed")
+    if plan.get("margin", args.margin) != args.margin:
+        raise ValueError("requested margin differs from collection plan")
+    criteria = plan_criteria(plan, criteria, collecting=collecting)
     blocks = plan["blocks"]
     if (
         plan["schema"] != "hf-1"
@@ -113,6 +118,8 @@ def run_hf(args, schedule, compare, digest, **criteria):
                 raise ValueError(
                     "ambiguous case names or too few blocks for workload count"
                 )
+            if collecting:
+                plan_criteria(plan, criteria, names=names)
             samples = {name: ([], [], []) for name in names}
         if rows.keys() != first.keys():
             raise ValueError(f"{file.name}: workload coverage changed")

@@ -29,6 +29,7 @@ fn verdict(blocks: Vec<[f64; 3]>) -> &'static str {
         margin: 2.,
         required: vec![],
         faster: vec![],
+        ties: vec![],
         cases: vec![Case {
             name: "single".into(),
             blocks,
@@ -49,11 +50,11 @@ const ORDERS: [[usize; 3]; 6] = [
 
 // Every pass computes the same value. Vary redundant work, never rescale timings.
 #[inline(never)]
-fn work(reps: i32) -> u64 {
+fn work(reps: i32, inner: usize) -> u64 {
     let mut result = 0;
     for _ in 0..reps {
         result = black_box(1u64);
-        for _ in 0..2048 {
+        for _ in 0..inner {
             result = result.rotate_left(11).wrapping_add(17);
         }
         black_box(result);
@@ -62,6 +63,7 @@ fn work(reps: i32) -> u64 {
 }
 
 fn cpu(rng: &mut Random, batch: i32, trials: std::ops::Range<usize>) {
+    let work = |reps| work(reps, 2048);
     let expected = work(100 * batch);
     for _ in 0..200 {
         assert_eq!(work(100 * batch), expected);
@@ -122,6 +124,8 @@ fn simulate(rng: &mut Random) {
         }
     }
 }
+#[path = "support/stability.rs"]
+mod stability;
 fn main() {
     if cfg!(debug_assertions) {
         panic!("use --release");
@@ -151,8 +155,16 @@ fn main() {
                 .parse()
                 .unwrap(),
         ),
+        Some("stability") => stability::run(
+            std::env::args()
+                .nth(2)
+                .expect("launch 0..11")
+                .parse()
+                .unwrap(),
+            std::env::args().nth(3).expect("inner").parse().unwrap(),
+        ),
         Some("simulate") => simulate(&mut rng),
-        _ => panic!("choose cpu, cpu-long, repeat or simulate"),
+        _ => panic!("choose cpu, cpu-long, repeat, layout (Apple silicon), stability or simulate"),
     }
 }
 

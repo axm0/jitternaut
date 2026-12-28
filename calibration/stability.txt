@@ -1,0 +1,31 @@
+Observed thread QoS codes (0 if unavailable) [33]
+128 A/A results out of 720 {'within margin': 395, 'noisy control': 256, 'tail risk': 69}
+Control candidate over both baselines by more than 2% in 986 of 34560 blocks
+128 steps, baseline median 4750 ns, 230 observations >= 2x median
+Of those, wall minus thread time exceeded half the duration in 3
+-5 all out of 120 {'faster': 111, 'tail risk': 9} also passed A/A {'faster': 60, 'tail risk': 1}
+-3 all out of 120 {'faster': 78, 'noisy control': 21, 'inconclusive': 15, 'tail risk': 6} also passed A/A {'faster': 53, 'noisy control': 3, 'inconclusive': 11, 'tail risk': 2}
+-2 all out of 120 {'noisy control': 36, 'inconclusive': 74, 'tail risk': 10} also passed A/A {'inconclusive': 55, 'noisy control': 11, 'tail risk': 4}
+0 all out of 120 {'noisy control': 46, 'tail risk': 8, 'within margin': 66} also passed A/A {'within margin': 50, 'noisy control': 11, 'tail risk': 2}
+3 all out of 120 {'slower': 66, 'tail risk': 54} also passed A/A {'slower': 46, 'tail risk': 27}
+5 all out of 120 {'slower': 120} also passed A/A {'slower': 59}
+512 A/A results out of 720 {'within margin': 230, 'noisy control': 317, 'tail risk': 173}
+Control candidate over both baselines by more than 2% in 2160 of 34560 blocks
+512 steps, baseline median 24125 ns, 75 observations >= 2x median
+Of those, wall minus thread time exceeded half the duration in 1
+-5 all out of 120 {'faster': 108, 'tail risk': 12} also passed A/A {'faster': 39}
+-3 all out of 120 {'faster': 100, 'tail risk': 20} also passed A/A {'faster': 42}
+-2 all out of 120 {'inconclusive': 34, 'noisy control': 64, 'tail risk': 22} also passed A/A {'inconclusive': 25, 'noisy control': 8}
+0 all out of 120 {'within margin': 35, 'noisy control': 62, 'tail risk': 23} also passed A/A {'within margin': 26, 'noisy control': 11}
+3 all out of 120 {'slower': 113, 'tail risk': 7} also passed A/A {'slower': 35}
+5 all out of 120 {'slower': 117, 'tail risk': 3} also passed A/A {'slower': 44}
+2048 A/A results out of 720 {'tail risk': 436, 'noisy control': 267, 'within margin': 17}
+Control candidate over both baselines by more than 2% in 4056 of 34560 blocks
+2048 steps, baseline median 102000 ns, 61 observations >= 2x median
+Of those, wall minus thread time exceeded half the duration in 32
+-5 all out of 120 {'faster': 97, 'noisy control': 15, 'tail risk': 8} also passed A/A {'faster': 1}
+-3 all out of 120 {'faster': 80, 'noisy control': 15, 'tail risk': 25} also passed A/A {'tail risk': 1, 'faster': 1}
+-2 all out of 120 {'noisy control': 72, 'inconclusive': 4, 'tail risk': 44} also passed A/A {'noisy control': 2}
+0 all out of 120 {'tail risk': 80, 'noisy control': 39, 'within margin': 1} also passed A/A {'within margin': 1}
+3 all out of 120 {'slower': 63, 'tail risk': 57} also passed A/A {'slower': 5}
+5 all out of 120 {'slower': 89, 'tail risk': 31} also passed A/A {'slower': 6}
