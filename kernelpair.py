@@ -200,7 +200,8 @@ def review(root, *, margin=None, **criteria):
     )
     samples = {n: [[], [], []] for n in p["sizes"]}
     devices = set()
-    failures = []
+    failures = 0
+    worst = {}
     exact = set()
     for (i, role), line in zip(expected, lines):
         path = root / f"{i}-{role}.csv"
@@ -220,10 +221,11 @@ def review(root, *, margin=None, **criteria):
             for phase, (rel, absolute) in checks.items():
                 if rel == absolute == 0:
                     exact.add(n)
+                for metric, value in (("relative", rel), ("absolute", absolute)):
+                    if metric not in worst or value > worst[metric][0]:
+                        worst[metric] = (value, path.name, n, phase)
                 if rel >= 1e-4 or absolute > p["max_abs"]:
-                    failures.append(
-                        f"{path.name} size {n} {phase} rel={rel:g} abs={absolute:g}"
-                    )
+                    failures += 1
             samples[n][ROLES.index(role)].append(ms)
     require(len(devices) == 1, "GPU changed between runs")
     print(
@@ -231,12 +233,15 @@ def review(root, *, margin=None, **criteria):
     )
     if exact:
         print("Exact matches reported at", sorted(exact), "— verify independently.")
+    for metric, (value, file, size, phase) in worst.items():
+        rule = "< 0.0001" if metric == "relative" else f"<= {p['max_abs']}"
+        print(
+            f"Peak {metric} error {value} (required {rule}) in {file}, size {size}, {phase}."
+        )
     if failures:
-        print(f"Numerical check failed ({len(failures)}). First failure: {failures[0]}")
+        print(f"Numerical check failed. Failed output checks: {failures}.")
         return 1
-    print(
-        f"Reported output checks passed for all stages under test (relative error < 1e-4, absolute error <= {p['max_abs']:g})."
-    )
+    print("Reported output checks passed for all stages under test.")
     return compare(
         samples, p["margin"], orders=[roles for _, roles in orders], **criteria
     )

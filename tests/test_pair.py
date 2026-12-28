@@ -141,6 +141,33 @@ class TestPair(unittest.TestCase):
         self.assertEqual(self.run_fixture(lambda s: s.replace("8.01e-05", "0.002")), 1)
         self.assertIn("Numerical check failed", self.output.getvalue())
 
+    def test_both_peak_errors_are_located(self):
+        def corrupt(data):
+            return data.replace("6.01e-07", "0.0001").replace(
+                ",1e-6,2e-5", ",1e-6,0.0010000000000001"
+            )
+
+        self.assertEqual(self.run_fixture(corrupt), 1)
+        report = self.output.getvalue()
+        self.assertIn(
+            "Peak relative error 0.0001 (required < 0.0001) in 3-candidate.csv", report
+        )
+        self.assertIn(
+            "Peak absolute error 0.0010000000000001 (required <= 0.001) in 3-candidate.csv",
+            report,
+        )
+        self.assertIn("warmup", report)
+        self.assertIn("last timed output", report)
+        self.assertNotIn("Time change", report)
+
+    def test_absolute_limit_is_inclusive(self):
+        self.assertEqual(
+            self.run_fixture(lambda s: s.replace(",1e-6,2e-5", ",1e-6,0.001")), 0
+        )
+        self.assertIn(
+            "Peak absolute error 0.001 (required <= 0.001)", self.output.getvalue()
+        )
+
     def test_fast_wrong_timed_result(self):
         self.assertEqual(
             self.run_fixture(lambda s: s.replace(",1e-6,2e-5", ",1e-6,0.02")), 1
