@@ -40,6 +40,7 @@ def interval(xs, comparisons):
 def compare(samples, margin):
     require(0 < margin < 100 and samples, "invalid margin or empty study")
     rows = []
+    warnings = []
     counts = set()
     for name, (base, control, candidate) in sorted(samples.items()):
         for series in (base, control, candidate):
@@ -73,6 +74,10 @@ def compare(samples, margin):
 
         if not equivalent(aa):
             verdict = "noisy control"
+            if min(ab[1], cb[1]) > margin:
+                warnings.append(f"{name} took longer than both baselines")
+            elif max(ab[2], cb[2]) < -margin:
+                warnings.append(f"{name} took less time than both baselines")
         elif min(ab[1], cb[1]) > margin:
             verdict = "slower"
         elif max(ab[2], cb[2]) < -margin:
@@ -81,7 +86,10 @@ def compare(samples, margin):
             verdict = "within margin"
         else:
             verdict = "inconclusive"
-        rows.append((name, aa, ab, cb, verdict))
+        medians = " / ".join(
+            f"{statistics.median(x):.5g}" for x in (base, control, candidate)
+        )
+        rows.append((name, medians, aa, ab, cb, verdict))
 
     def cell(ci):
         return "{:+.2f}% [{:+.2f}, {:+.2f}]".format(*ci)
@@ -90,11 +98,15 @@ def compare(samples, margin):
         f"Time change, lower is better. {counts.pop()} blocks, ±{margin:g}% margin.\n"
     )
     print(
-        "| Case | Control vs base | Candidate vs base | Candidate vs control | Result |"
+        "| Case | Medians (base / repeat / candidate) | Control vs base | Candidate vs base | Candidate vs control | Result |"
     )
-    print("|---|---:|---:|---:|---|")
-    for name, aa, ab, cb, v in rows:
-        print(f"| {name} | {cell(aa)} | {cell(ab)} | {cell(cb)} | {v} |")
+    print("|---|---:|---:|---:|---:|---|")
+    for name, medians, aa, ab, cb, v in rows:
+        print(f"| {name} | {medians} | {cell(aa)} | {cell(ab)} | {cell(cb)} | {v} |")
+    if warnings:
+        print("\nRecheck these cases. Control variability prevents a verdict.")
+        for warning in warnings:
+            print(f"- {warning}.")
     flags = {r[-1] for r in rows}
     if "slower" in flags:
         return 1
