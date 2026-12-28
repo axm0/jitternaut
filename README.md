@@ -11,11 +11,11 @@ cargo build --release --locked
 python3 kernelpair.py timings examples/rtx4060ti.json --engine ./target/release/kernelpair
 ```
 
-The example returns **2**, meaning review required. On an RTX 4060 Ti
+The example returns **0** for timing. On an RTX 4060 Ti
 under WSL, a register-tiled kernel took about 80% less time than a
 shared-memory kernel. But at size 2048, the two runs of the baseline
-disagreed by more than 2% in 7 of 12 blocks. The report preserves that
-direction without certifying a speedup.
+disagreed by more than 2% in 7 of 12 blocks. Even against the faster baseline in each block,
+the candidate took less time in all 12 blocks at both sizes.
 
 The file contains just the time measurements from the CUDA study at
 36b8def with the timed-output patch, CUDA 13.2, sm_89, -O3, seed 42 and
@@ -122,14 +122,25 @@ drift and correlated samples can invalidate the intervals.
 
 - **0** All cases are faster or within the chosen margin. Ties are allowed unless a speedup is required.
 - **1** At least one numerical failure or clear slowdown.
-- **2** Incomplete evidence, inconclusive results or an unstable baseline.
+- **2** Incomplete evidence, unresolved comparisons, missed targets or tail risk.
 
-For a speed verdict the control interval must fit within the margin,
-at least 90% of block pairs must agree within it, and both candidate
-comparisons must clear the same boundary. Control disagreement is relative
-to the smaller baseline time. Candidate changes use each respective baseline.
-The 90% rule is a pilot policy, separate from the 95% intervals. A faster overall mean
-cannot cancel a slower shape. Use the return code only after examining the setup.
+Within each block, compare the candidate with the faster and slower
+baseline separately. Call it faster only if the entire interval against
+the faster baseline clears the margin. A slowdown must clear the slower
+baseline. These comparisons bound performance against observed controls.
+They do not estimate a typical speedup against a single baseline.
+
+For equivalence, all three intervals must fit within the margin and at
+least 90% of baseline pairs must agree. Control disagreement uses the
+smaller time as denominator. Always flag unstable controls.
+
+Withhold a pass if more than 10% of blocks exceed the slower baseline by
+more than the margin, or if any candidate time is at least twice the slower
+baseline. With 12 blocks one modest miss is allowed and two trigger review.
+These are empirical guardrails, separate from the confidence intervals.
+A confirmed slowdown always takes precedence. A spike shared with the
+slower baseline can mask a candidate spike. Inspect raw timings when
+absolute latency matters.
 
 The timings command accepts a JSON object mapping each case to three arrays
 named base, control and candidate. Supply alternate names with the --keys

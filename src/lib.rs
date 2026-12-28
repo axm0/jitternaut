@@ -34,9 +34,12 @@ pub struct Report {
 pub struct Finding {
     pub name: String,
     pub control: Interval,
-    pub vs_base: Interval,
-    pub vs_repeat: Interval,
+    pub vs_fastest: Interval,
+    pub vs_slowest: Interval,
     pub outside: usize,
+    pub slow_blocks: usize,
+    pub worst_change: f64,
+    pub tail_veto: bool,
     pub p90_disagreement: f64,
     pub unstable_interval: bool,
     pub unstable_spread: bool,
@@ -111,12 +114,12 @@ fn assess(case: Case, n: usize, k: usize, m: f64) -> Result<Finding, String> {
             return Err(format!("{}: invalid time", case.name));
         }
         aa.push(change(a, c, a.min(c), m)?);
-        ab.push(change(a, b, a, m)?);
-        cb.push(change(c, b, c, m)?);
+        ab.push(change(a.min(c), b, a.min(c), m)?);
+        cb.push(change(a.max(c), b, a.max(c), m)?);
     }
     let control = Interval::from(&mut aa, k);
-    let vs_base = Interval::from(&mut ab, k);
-    let vs_repeat = Interval::from(&mut cb, k);
+    let vs_fastest = Interval::from(&mut ab, k);
+    let vs_slowest = Interval::from(&mut cb, k);
     let outside = aa.iter().filter(|v| v.abs() > m).count();
     for d in &mut aa {
         *d = d.abs();
@@ -125,18 +128,26 @@ fn assess(case: Case, n: usize, k: usize, m: f64) -> Result<Finding, String> {
     let p90_disagreement = aa[(9 * n).div_ceil(10) - 1];
     let unstable_interval = !control.within(m);
     let unstable_spread = outside * 10 > n;
-    let direction = if vs_base.low.min(vs_repeat.low) > m {
+    // The slowest control is the most forgiving comparison for the candidate.
+    let slow_blocks = cb.iter().filter(|&&v| v > m).count();
+    let worst_change = cb[n - 1];
+    let tail_veto = slow_blocks * 10 > n || worst_change >= 100.;
+    let direction = if vs_slowest.low > m {
         Some("slower")
-    } else if vs_base.high.max(vs_repeat.high) < -m {
+    } else if vs_fastest.high < -m {
         Some("faster")
     } else {
         None
     };
-    let verdict = if unstable_interval || unstable_spread {
+    let verdict = if direction == Some("slower") {
+        "slower"
+    } else if tail_veto {
+        "tail risk"
+    } else if direction == Some("faster") {
+        "faster"
+    } else if unstable_interval || unstable_spread {
         "noisy control"
-    } else if let Some(v) = direction {
-        v
-    } else if vs_base.within(m) && vs_repeat.within(m) {
+    } else if vs_fastest.within(m) && vs_slowest.within(m) {
         "within margin"
     } else {
         "inconclusive"
@@ -144,9 +155,12 @@ fn assess(case: Case, n: usize, k: usize, m: f64) -> Result<Finding, String> {
     Ok(Finding {
         name: case.name,
         control,
-        vs_base,
-        vs_repeat,
+        vs_fastest,
+        vs_slowest,
         outside,
+        slow_blocks,
+        worst_change,
+        tail_veto,
         p90_disagreement,
         unstable_interval,
         unstable_spread,
@@ -157,7 +171,7 @@ fn assess(case: Case, n: usize, k: usize, m: f64) -> Result<Finding, String> {
 
 pub fn evaluate(study: Study) -> Result<Report, String> {
     let margin = study.margin;
-    if study.schema != 1 || !(margin > 0. && margin < 100.) {
+    if study.schema != 2 || !(margin > 0. && margin < 100.) {
         return Err("invalid schema or margin".into());
     }
     let n = study.cases.first().ok_or("empty study")?.blocks.len();
@@ -167,7 +181,11 @@ pub fn evaluate(study: Study) -> Result<Report, String> {
     let k = rank(n, study.cases.len())?;
     let mut names = BTreeSet::new();
     for c in &study.cases {
-        if c.name.trim().is_empty() || !names.insert(&c.name) {
+        if c.name
+            .chars()
+            .all(|v| v.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&v))
+            || !names.insert(&c.name)
+        {
             return Err("empty or duplicate case".into());
         }
     }
@@ -196,7 +214,7 @@ pub fn evaluate(study: Study) -> Result<Report, String> {
         exit = 2
     }
     Ok(Report {
-        schema: 1,
+        schema: 2,
         margin,
         blocks: n,
         cases,

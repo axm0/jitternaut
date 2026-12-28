@@ -44,17 +44,26 @@ class TestPair(unittest.TestCase):
         self.assertIn("slower", self.output.getvalue())
 
     def test_noisy_control(self):
-        self.assertEqual(k.compare({"x": ([100] * 24, [110] * 24, [60] * 24)}, 2), 2)
+        self.assertEqual(k.compare({"x": ([100] * 24, [110] * 24, [60] * 24)}, 2), 0)
 
     def test_control_noise_preserves_evidence(self):
-        self.assertEqual(k.compare({"check": ([10] * 24, [11] * 24, [139] * 24)}, 2), 2)
+        self.assertEqual(k.compare({"check": ([10] * 24, [11] * 24, [139] * 24)}, 2), 1)
         self.assertIn("10 / 11 / 139", self.output.getvalue())
-        self.assertIn("took longer than both baselines", self.output.getvalue())
+        self.assertIn("slower", self.output.getvalue())
         self.assertIn("noisy control", self.output.getvalue())
 
     def test_no_direction_when_control_straddles_candidate(self):
         self.assertEqual(k.compare({"case": ([10] * 24, [12] * 24, [11] * 24)}, 2), 2)
         self.assertNotIn("than both baselines", self.output.getvalue())
+
+    def test_invalid_inputs_never_pass(self):
+        samples = {"x": ([1] * 24,) * 3}
+        with self.assertRaises(ValueError):
+            k.compare(samples, 2, engine="")
+        with self.assertRaises(ValueError):
+            k.compare(samples, True)
+        with self.assertRaises(ValueError):
+            k.compare({"x": ([10**400] * 24,) * 3}, 2)
 
     def test_equal(self):
         self.assertEqual(k.compare({"x": ([1] * 24,) * 3}, 2), 0)

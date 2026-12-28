@@ -229,6 +229,9 @@ def review(root, *, margin=None, **criteria):
     if failures:
         print(f"Numerical check failed ({len(failures)}). First failure: {failures[0]}")
         return 1
+    print(
+        f"Reported output checks passed for all stages under test (relative error < 1e-4, absolute error <= {p['max_abs']:g})."
+    )
     return compare(samples, p["margin"], **criteria)
 
 

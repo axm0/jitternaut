@@ -30,10 +30,21 @@ A change exactly at the margin is within budget.
 The signed control median interval measures bias. It can hide scattered
 bad blocks that cancel each other. Report the fraction outside tolerance
 and nearest-rank 90th percentile of absolute control disagreements as well.
-The pilot requires that at least 90% of controls be within tolerance.
-This is an empirical repeatability rule, separate from the confidence level.
-It may reject real gains. When that happens retain the direction against
-both controls and show the reason for withholding a verdict.
+Within each block, compare the candidate with the faster and slower
+baseline separately. Call it faster only if the entire interval against
+the faster baseline clears the margin. A slowdown must clear the slower
+baseline. These comparisons bound performance against observed controls.
+They do not estimate a typical speedup against a single baseline.
+
+For equivalence, all three intervals must fit within the margin and at
+least 90% of baseline pairs must agree. Control disagreement uses the
+smaller time as denominator. Always flag unstable controls.
+
+Withhold a pass if more than 10% of blocks exceed the slower baseline by
+more than the margin, or if any candidate time is at least twice the slower
+baseline. With 12 blocks one modest miss is allowed and two trigger review.
+These are empirical guardrails, separate from the confidence intervals.
+A confirmed slowdown always takes precedence.
 
 Use exact binomial ranks with a familywise 5% error budget across three
 contrasts and every case. This assumes independent blocks from a common
@@ -48,14 +59,14 @@ unstable controls, mixed regressions, malformed data and historical replay.
 Test the same decisions through both implementations and check that changes
 in JSON field order or swapping baselines do not change the verdict.
 
-## Version 1 exchange
+## Version 2 exchange
 
-The binary takes a single JSON object on stdin. Each triple uses the same
+Schema 1 decisions are incompatible with per-block extrema. The binary takes a single JSON object on stdin. Each triple uses the same
 unit and one block ID. Producers align and validate IDs before conversion.
 The following command produces a complete example.
 
 ```sh
-python3 -c 'import json; print(json.dumps({"schema":1,"margin":2,"required":[],"faster":["x"],"cases":[{"name":"x","blocks":[[100,100,80]]*24}]}))' | target/release/kernelpair
+python3 -c 'import json; print(json.dumps({"schema":2,"margin":2,"required":[],"faster":["x"],"cases":[{"name":"x","blocks":[[100,100,80]]*24}]}))' | target/release/kernelpair
 ```
 
 The JSON response includes the three intervals per case, control diagnostics,

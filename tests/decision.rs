@@ -2,7 +2,7 @@ use kernelpair::{Case, Study, evaluate};
 
 fn study(n: usize, row: [f64; 3]) -> Study {
     Study {
-        schema: 1,
+        schema: 2,
         margin: 2.,
         required: vec![],
         faster: vec![],
@@ -47,8 +47,9 @@ fn cancelling_spikes() {
     assert_eq!(x.control.high, 0.);
     assert_eq!(x.outside, 6);
     assert_eq!(x.direction, Some("faster"));
-    assert_eq!(x.verdict, "noisy control");
-    assert_eq!(r.exit, 2);
+    assert_eq!(x.verdict, "faster");
+    assert!(x.unstable_spread);
+    assert_eq!(r.exit, 0);
 }
 #[test]
 fn exactly_ten_percent() {
@@ -61,7 +62,11 @@ fn exactly_ten_percent() {
 #[test]
 fn regression_overrides_uncertainty_in_either_order() {
     for rev in [true, false] {
-        let mut s = study(24, [100., 110., 70.]);
+        let mut s = study(24, [100., 110., 105.]);
+        s.cases.push(Case {
+            name: "fast".into(),
+            blocks: vec![[100., 110., 70.]; 24],
+        });
         s.cases.push(Case {
             name: "slow".into(),
             blocks: vec![[1., 1., 1.5]; 24],
@@ -114,4 +119,51 @@ fn opposite_extreme_values_have_a_finite_median() {
     let r = evaluate(s).unwrap();
     assert_eq!(r.cases[0].control.median, 0.);
     assert_eq!(r.exit, 2);
+}
+
+#[test]
+fn tail_guard_boundaries_and_targets() {
+    for (count, time, expected) in [
+        (10, 103., 0),
+        (11, 103., 2),
+        (11, 102., 0),
+        (1, 199., 0),
+        (1, 200., 2),
+        (100, 110., 1),
+    ] {
+        let mut s = study(100, [100., 100., 90.]);
+        s.faster.push("tile".into());
+        s.cases[0].blocks[..count].fill([100., 100., time]);
+        let r = evaluate(s).unwrap();
+        assert_eq!(r.exit, expected);
+        assert_eq!(r.unmet.is_empty(), expected == 0);
+        assert_eq!(r.cases[0].slow_blocks, if time > 102. { count } else { 0 });
+        if expected == 2 {
+            assert_eq!(r.cases[0].verdict, "tail risk");
+        }
+    }
+}
+
+#[test]
+fn per_block_extrema_prevent_false_speedup() {
+    let mut s = study(100, [100., 100., 90.]);
+    s.cases[0].blocks[35..68].fill([90., 100., 90.]);
+    s.cases[0].blocks[68..].fill([100., 90., 90.]);
+    let r = evaluate(s).unwrap();
+    assert_eq!(r.cases[0].direction, None);
+    assert_eq!(r.exit, 2);
+}
+
+#[test]
+fn tail_risk_also_blocks_equivalence() {
+    let mut s = study(100, [1., 1., 1.]);
+    s.cases[0].blocks[..11].fill([1., 1., 1.1]);
+    assert_eq!(evaluate(s).unwrap().exit, 2);
+}
+
+#[test]
+fn noisy_control_does_not_hide_slowdown() {
+    let r = evaluate(study(24, [100., 110., 120.])).unwrap();
+    assert!(r.cases[0].unstable_spread && r.cases[0].tail_veto);
+    assert_eq!(r.exit, 1);
 }
