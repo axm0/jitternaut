@@ -4,6 +4,8 @@ Would you accept a faster kernel if one input size got slower? KernelPair
 reports each size separately and runs the baseline twice to check whether
 the machine is stable enough to decide. Python 3.11+ collectors, optional Rust decision engine.
 
+See [small-change calibration](calibration/README.md) for measured detection rates and limits.
+
 ## Replay a real GPU comparison
 
 ```sh

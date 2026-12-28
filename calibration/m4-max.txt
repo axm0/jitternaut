@@ -1,0 +1,66 @@
+runs/m4-repeat.jsonl
+-5% work, median time change -5.010%, {'faster': 99, 'tail risk': 1}
+-3% work, median time change -3.004%, {'noisy control': 6, 'faster': 91, 'tail risk': 3}
+-2% work, median time change -2.011%, {'noisy control': 75, 'tail risk': 6, 'inconclusive': 19}
++0% work, median time change -0.001%, {'tail risk': 32, 'noisy control': 43, 'within margin': 25}
++3% work, median time change +2.997%, {'tail risk': 17, 'slower': 83}
++5% work, median time change +4.990%, {'slower': 95, 'tail risk': 5}
+launch 0 directional hits (-5,-3,+3,+5) [10, 6, 3, 7]
+launch 1 directional hits (-5,-3,+3,+5) [10, 9, 8, 10]
+launch 2 directional hits (-5,-3,+3,+5) [10, 10, 9, 10]
+launch 3 directional hits (-5,-3,+3,+5) [10, 10, 9, 10]
+launch 4 directional hits (-5,-3,+3,+5) [10, 10, 9, 10]
+launch 5 directional hits (-5,-3,+3,+5) [10, 9, 10, 10]
+launch 6 directional hits (-5,-3,+3,+5) [9, 10, 10, 10]
+launch 7 directional hits (-5,-3,+3,+5) [10, 10, 8, 10]
+launch 8 directional hits (-5,-3,+3,+5) [10, 10, 10, 10]
+launch 9 directional hits (-5,-3,+3,+5) [10, 7, 7, 8]
+Injected into unchanged timings -5 {'faster': 98, 'tail risk': 1, 'noisy control': 1}
+Injected into unchanged timings -3 {'faster': 92, 'noisy control': 4, 'tail risk': 4}
+Injected into unchanged timings 3 {'slower': 88, 'tail risk': 12}
+Injected into unchanged timings 5 {'slower': 99, 'tail risk': 1}
+Layout (0, 1) {'tail risk': 40, 'noisy control': 10}
+Layout (0, 2) {'tail risk': 39, 'noisy control': 11}
+Layout (0, 3) {'noisy control': 12, 'tail risk': 37, 'within margin': 1}
+Layout (1, 0) {'tail risk': 34, 'within margin': 3, 'noisy control': 13}
+Layout (2, 0) {'noisy control': 16, 'tail risk': 33, 'within margin': 1}
+Layout (3, 0) {'noisy control': 17, 'tail risk': 32, 'within margin': 1}
+Log SD %, blocks, then faster/slower counts per 1000 at (-5, -3, -2, 0, 3, 5)
+0.5 24 1000/0 926/0 0/0 0/0 0/885 0/1000
+0.5 48 1000/0 998/0 0/0 0/0 0/998 0/1000
+0.5 96 1000/0 1000/0 0/0 0/0 0/1000 0/1000
+0.5 192 1000/0 1000/0 0/0 0/0 0/1000 0/1000
+1.0 24 1000/0 89/0 0/0 0/0 0/56 0/1000
+1.0 48 1000/0 298/0 0/0 0/0 0/220 0/1000
+1.0 96 1000/0 590/0 0/0 0/0 0/472 0/1000
+1.0 192 1000/0 919/0 0/0 0/0 0/845 0/1000
+2.0 24 547/0 3/0 0/0 0/0 0/2 0/449
+2.0 48 940/0 2/0 0/0 0/0 0/4 0/894
+2.0 96 1000/0 1/0 0/0 0/0 0/1 0/997
+2.0 192 1000/0 3/0 0/0 0/0 0/1 0/1000
+3.0 24 88/0 0/0 0/0 0/0 0/0 0/74
+3.0 48 326/0 0/0 0/0 0/0 0/0 0/218
+3.0 96 629/0 0/0 0/0 0/0 0/0 0/465
+3.0 192 929/0 0/0 0/0 0/0 0/0 0/832
+runs/m4.jsonl
+-5% work, median time change -5.004%, {'faster': 95, 'tail risk': 5}
+-3% work, median time change -3.001%, {'faster': 93, 'tail risk': 7}
+-2% work, median time change -2.006%, {'noisy control': 17, 'inconclusive': 77, 'tail risk': 6}
++0% work, median time change +0.000%, {'tail risk': 12, 'within margin': 74, 'noisy control': 14}
++3% work, median time change +2.998%, {'slower': 98, 'tail risk': 2}
++5% work, median time change +4.994%, {'slower': 98, 'tail risk': 2}
+Injected into unchanged timings -5 {'tail risk': 6, 'faster': 94}
+Injected into unchanged timings -3 {'tail risk': 9, 'faster': 91}
+Injected into unchanged timings 3 {'slower': 99, 'tail risk': 1}
+Injected into unchanged timings 5 {'slower': 99, 'tail risk': 1}
+runs/m4-long.jsonl
+-5% work, median time change -5.004%, {'faster': 95, 'tail risk': 5}
+-3% work, median time change -3.004%, {'faster': 85, 'tail risk': 5, 'noisy control': 10}
+-2% work, median time change -2.004%, {'noisy control': 59, 'inconclusive': 34, 'tail risk': 7}
++0% work, median time change -0.005%, {'tail risk': 25, 'noisy control': 51, 'within margin': 24}
++3% work, median time change +2.994%, {'slower': 78, 'tail risk': 22}
++5% work, median time change +4.996%, {'slower': 98, 'tail risk': 2}
+Injected into unchanged timings -5 {'faster': 93, 'tail risk': 6, 'noisy control': 1}
+Injected into unchanged timings -3 {'faster': 86, 'tail risk': 6, 'noisy control': 8}
+Injected into unchanged timings 3 {'slower': 75, 'tail risk': 25}
+Injected into unchanged timings 5 {'slower': 96, 'tail risk': 4}
