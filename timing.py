@@ -50,8 +50,6 @@ def reference(study):
     ):
         raise ValueError("invalid case coverage")
     findings = []
-    targets = set(study["faster"])
-    status = 0
     for case in study["cases"]:
         if len(case["blocks"]) != n or not all(
             valid_time(x) for block in case["blocks"] for x in block
@@ -107,14 +105,6 @@ def reference(study):
             verdict = "within margin"
         else:
             verdict = "inconclusive"
-        if verdict == "slower":
-            status = 1
-        elif verdict == "faster":
-            targets.discard(case["name"])
-        elif verdict != "within margin" and not status:
-            status = 2
-        if verdict == "within margin":
-            ties.discard(case["name"])
         findings.append(
             {
                 "name": case["name"],
@@ -137,6 +127,28 @@ def reference(study):
         "blocks": n,
         "margin": margin,
         "cases": findings,
+        **outcome(study, findings),
+    }
+
+
+def outcome(study, findings):
+    """Check case verdicts against the declared targets without recomputing timings."""
+    targets = set(study["faster"])
+    ties = set(study.get("ties", []))
+    status = 0
+    for row in findings:
+        verdict = row["verdict"]
+        if verdict == "slower":
+            status = 1
+        elif verdict in ("faster", "within margin"):
+            if row["tail_veto"]:
+                raise ValueError("passing verdict contradicts tail veto")
+            (targets if verdict == "faster" else ties).discard(row["name"])
+        elif verdict in ("tail risk", "inconclusive", "noisy control"):
+            status = status or 2
+        else:
+            raise ValueError("unknown engine verdict")
+    return {
         "unmet": sorted(targets),
         "unmet_ties": sorted(ties),
         "exit": status or (2 if targets or ties else 0),
@@ -169,6 +181,9 @@ def native(study, engine):
         or [r["name"] for r in report["cases"]] != [r["name"] for r in study["cases"]]
     ):
         raise ValueError("inconsistent engine response")
+    expected = outcome(study, report["cases"])
+    if any(report[k] != v for k, v in expected.items()):
+        raise ValueError("engine summary contradicts case verdicts")
     return report
 
 
