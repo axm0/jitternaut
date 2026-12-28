@@ -1,0 +1,56 @@
+"""GitHub Actions wrapper. Only the offline review command is reachable."""
+
+import html
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def main():
+    kind = os.environ.get("KP_FORMAT", "hf")
+    if kind not in ("hf", "gemm"):
+        print("Expected hf or gemm evidence.")
+        return 2
+    args = [
+        "review" if kind == "gemm" else "hf-review",
+        "--margin=" + os.environ["KP_MARGIN"],
+    ]
+    for key, flag in (
+        ("KP_TARGETS", "--require-faster"),
+        ("KP_REQUIRED", "--require-case"),
+    ):
+        args.extend(
+            flag + "=" + name.strip()
+            for name in os.environ.get(key, "").splitlines()
+            if name.strip()
+        )
+    args.extend(["--", os.environ["KP_DIR"]])
+    root = Path(__file__).resolve().parent
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "import sys;sys.path.insert(0,sys.argv.pop(1));import runpy;runpy.run_module('kernelpair',run_name='__main__')",
+            str(root),
+            *args,
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    # The CLI's exception handler runs when invoked as a script.
+    code = 2 if proc.stderr else proc.returncode
+    report = proc.stdout + proc.stderr
+    status = {0: "Passed", 1: "Regression or failed check"}.get(code, "Review required")
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+        f.write(
+            f"## KernelPair — {status}\n\n<pre>{html.escape(report[:100000])}</pre>\n"
+        )
+    print("KernelPair — " + status + ". See the job summary.")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

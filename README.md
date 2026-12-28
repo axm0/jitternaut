@@ -2,7 +2,68 @@
 
 Would you accept a faster kernel if one input size got slower? KernelPair
 reports each size separately and runs the baseline twice to check whether
-the machine is stable enough to decide. Local pilot, Python 3.11+, standard library.
+the machine is stable enough to decide. Python 3.11+ collectors, optional Rust decision engine.
+
+## Replay a real GPU comparison
+
+```sh
+cargo build --release --locked
+python3 kernelpair.py timings examples/rtx4060ti.json --engine ./target/release/kernelpair
+```
+
+The example returns **2**, meaning review required. On an RTX 4060 Ti
+under WSL, a register-tiled kernel took about 80% less time than a
+shared-memory kernel. But at size 2048, the two runs of the baseline
+disagreed by more than 2% in 7 of 12 blocks. The report preserves that
+direction without certifying a speedup.
+
+The file contains just the time measurements from the CUDA study at
+36b8def with the timed-output patch, CUDA 13.2, sm_89, -O3, seed 42 and
+20 launches per observation. The raw study also checked correctness.
+Replaying this compact JSON alone checks timing only.
+
+Omit `--engine` for the Python reference. See [architecture](ARCHITECTURE.md)
+for the exchange format and [reruns](RERUN.md) for the GitHub Action.
+
+## Check a Hugging Face benchmark without a GPU
+
+```sh
+python3 kernelpair.py hf base.jsonl candidate.jsonl
+```
+
+Use one schema v1 JSONL export per run from `kernels benchmark --output`.
+This reads reported wall medians offline. It flags missing workloads,
+unverified outputs, changed parameters and timing conditions. If kernel
+and reference times move in the same direction by at least 5% each
+(configurable with `--threshold`), investigate before attributing the
+change to code. Two exports always exit 2. They cannot establish a paired
+speedup or prove that the runner checked every timed result.
+
+In two [public RTX 4090 runs](https://huggingface.co/datasets/drbh/kernels-bench-test/viewer/default/train)
+(`80d746a0` and `1f49e5d3`), the same kernel revision took **7.75% less
+time** for `SiluWorkloads.qwen3_0_6b_prefill`. Its reference took **7.81%
+less time**. The sampled clock rose from 2565 to 2820 MHz. These are
+diagnostics. The records cannot identify the cause.
+
+To test verification separately, run `examples/hf_verify.py` with PyTorch
+and `kernels[benchmark]` installed. It uses a CPU workload and substitutes
+a local module for kernel loading. The probe injects an error on the first
+or last call and compares the final tensor with a fresh reference.
+
+For [automatic randomized reruns and GitHub Actions replay](RERUN.md), use
+`hf-run` on two trusted local builds, then `hf-review` on their saved evidence.
+
+## Check a specific claim
+
+```sh
+python3 kernelpair.py blocks trial.csv --require-faster 128 --require-case 129
+```
+
+Here 128 must improve beyond the margin and 129 must be present. All
+cases still count toward the regression check. Repeat either option for
+more cases. These options also work on `review` and `timings`. A tie on a
+required improvement or a missing case returns 2. A clear slowdown in a
+complete run returns 1. Pick the required cases before measuring.
 
 ## Try it on a CPU
 
@@ -20,10 +81,15 @@ stages reported zero error there, which warrants an independent reference check.
 
 ## Review native CUDA changes
 
+Apply [the harness patch](adapters/timed-output.patch) to both source trees
+before building, unless they already include the timed output check.
+Run `git apply /absolute/path/to/kernelpair/adapters/timed-output.patch`
+in each checkout. The patch targets revision `36b8def`.
+
 Build [gemm_bench](https://github.com/axm0/cuda-gemm-study) for both revisions
 with the same toolchain. Run on a quiet GPU. Use the same binary twice to
 compare two stages, or the same stage number twice to compare revisions.
-Choose tolerances before looking at the timings. Example only, pending a GPU trial.
+Choose tolerances before looking at the timings. Adjust the example to your hardware.
 
 ```sh
 python3 kernelpair.py collect runs/demo ./base/gemm_bench ./new/gemm_bench \
@@ -35,9 +101,12 @@ python3 kernelpair.py review runs/demo > review.md
 Runs 24 blocks by default. Each block launches the baseline twice and the
 candidate once in shuffled order. Each of the six orders occurs once per
 six blocks. The harness supplies synchronized CUDA event times averaged
-over 20 launches and compares a separate output against cuBLAS. Counts,
+over 20 launches. It checks the warmup and the last timed output against
+cuBLAS, filling the output buffer with NaNs before each phase. Copies and
+comparisons happen outside the timed region. Intermediate launches can
+still overwrite mistakes. Legacy CSVs work with `audit` only. Counts,
 stage labels, shape coverage, GPU model, raw CSV digests, run order and
-plan are checked on replay. The harness reports rounded relative Frobenius
+plan are checked on replay. The harness reports relative Frobenius
 error (must be below 1e-4) and maximum absolute error (at most the chosen
 limit). This trusts the harness and the supplied setup. It cannot verify
 physical device identity, compiler flags, identical input generation across
@@ -51,12 +120,15 @@ statistics with a Bonferroni correction across the three contrasts and all
 cases. This assumes independent blocks with a common distribution. Long-term
 drift and correlated samples can invalidate the intervals.
 
-- **0** All cases are faster or within the chosen margin. This allows ties.
+- **0** All cases are faster or within the chosen margin. Ties are allowed unless a speedup is required.
 - **1** At least one numerical failure or clear slowdown.
 - **2** Incomplete evidence, inconclusive results or an unstable baseline.
 
-For a speed verdict the control interval must fit within the margin and both
-candidate comparisons must clear the same boundary. A faster overall mean
+For a speed verdict the control interval must fit within the margin,
+at least 90% of block pairs must agree within it, and both candidate
+comparisons must clear the same boundary. Control disagreement is relative
+to the smaller baseline time. Candidate changes use each respective baseline.
+The 90% rule is a pilot policy, separate from the 95% intervals. A faster overall mean
 cannot cancel a slower shape. Use the return code only after examining the setup.
 
 The timings command accepts a JSON object mapping each case to three arrays
@@ -65,7 +137,8 @@ option. The arrays must be aligned by block. Imported timings alone cannot
 establish output correctness, provenance or actual order.
 
 Run tests with `python3 -m unittest discover -s tests`. The process test uses
-a stand-in executable. No GPU results have been collected with this pilot.
+a stand-in executable. Run `cargo test --locked` for the Rust suite and set
+`KERNELPAIR_TEST_ENGINE=target/release/kernelpair` for parity tests.
 
 ## Import timings from another harness
 

@@ -1,0 +1,61 @@
+# Rerun a disputed comparison
+
+Use a trusted machine with Python 3.11+ and a Hugging Face Kernels CLI
+that supports JSONL via `benchmark --output`. Check this with
+`kernels benchmark --help`. The 0.20.0.dev0 source at 0b0efc1 has it.
+Use two trusted local builds with the same benchmark scripts, parameters,
+seed and environment. The runner executes both directories' code.
+
+```sh
+python3 kernelpair.py hf-run runs/test ./old ./new --blocks 24 --seed 42
+python3 kernelpair.py hf-review runs/test --require-faster Trial.relu
+```
+
+The first command creates a new directory. Omit the seed for a fresh random
+schedule. Each six blocks use all permutations of baseline, baseline repeat
+and candidate in shuffled order. The default runs 72 separate CLI processes
+with 10 warmups and 100 iterations per workload. Budget for startup time.
+Use `--runner` to specify the CLI path. A run needs at least 12 blocks in
+multiples of six. Each process contributes one wall median per workload.
+
+The reviewer checks file hashes, scheduled order, run IDs, revision stability,
+workload keys, parameters, timing settings and reported verification.
+A missing verification flag, missing parameters or reported throttling
+stops the run. Include only verified workloads. Results rely on the harness
+to report the right values. Digests detect accidental edits. They cannot
+authenticate the producer or guarantee matching physical devices, inputs or
+correctness of timed outputs. Raw exports can contain local paths and machine
+details. Inspect before sharing.
+
+The replay command uses no benchmark code or GPU. Pass the same margin and
+required cases on replay. These are reviewer choices. Only a complete
+directory with plan.json, complete.json and every JSONL file can be reviewed.
+An inconclusive result exits 2 and can still have a complete artifact.
+A failed CLI invocation stops collection and leaves incomplete evidence.
+
+## GitHub Actions
+
+Choose `hf` for Hugging Face runs or `gemm` for native CUDA runs.
+For GEMM, use a size such as `1024` as the target and set the action's
+margin to match the saved plan. The dispatch workflow uses 2%.
+The composite action in action.yml replays saved evidence on Linux with
+Python 3.11+. Use a trusted checkout of KernelPair and keep downloaded
+evidence outside the checkout. The manually dispatched workflow in
+.github/workflows/review.yml reads an artifact named kernelpair-evidence
+from a previous run in the same repository. Set the run ID and optional
+target workload. Only a passing review succeeds. See the job summary for details.
+
+In a trusted producer job, upload the contents of the completed run directory
+even when a noisy result caused a nonzero exit.
+
+```yaml
+- uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+  if: always() && hashFiles('runs/test/complete.json') != ''
+  with:
+    name: kernelpair-evidence
+    path: runs/test/
+    if-no-files-found: error
+```
+
+Never execute a pull request's benchmark on a privileged runner. The replay
+workflow does not build kernels, post comments or require write permissions.

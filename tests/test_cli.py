@@ -31,9 +31,9 @@ def arg(key):
     return sys.argv[sys.argv.index(key)+1]
 assert arg('--sizes') == '1024' and arg('--iters') == '20'
 stage, ms = {'3': ('3_reg_tiled',2), '4': ('4_vectorized',1)}[arg('--stage')]
-Path(arg('--csv')).write_text(f'''gpu,stage,M,N,K,ms,rel_fro_err,max_abs_err
-fake,5_cublas,1024,1024,1024,0.5,0,0
-fake,{stage},1024,1024,1024,{ms},0.000001,0.00002
+Path(arg('--csv')).write_text(f'''gpu,stage,M,N,K,ms,rel_fro_err,max_abs_err,timed_rel_fro_err,timed_max_abs_err
+fake,5_cublas,1024,1024,1024,0.5,0,0,0,0
+fake,{stage},1024,1024,1024,{ms},0.000001,0.00002,0.000001,0.00002
 ''')
 """
             )
@@ -61,8 +61,76 @@ fake,{stage},1024,1024,1024,{ms},0.000001,0.00002
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("faster", r.stdout)
             self.assertEqual(cli("review", job).stdout, r.stdout)
+            import os
+
+            env = {
+                **os.environ,
+                "KP_DIR": str(job),
+                "KP_FORMAT": "gemm",
+                "KP_MARGIN": "2",
+                "KP_TARGETS": "1024",
+                "GITHUB_STEP_SUMMARY": str(root / "summary"),
+            }
+            cmd = [sys.executable, "-I", ROOT / "action_review.py"]
+            self.assertEqual(
+                subprocess.run(
+                    cmd, env=env, check=False, capture_output=True
+                ).returncode,
+                0,
+            )
+            env["KP_MARGIN"] = "5"
+            self.assertEqual(
+                subprocess.run(
+                    cmd, env=env, check=False, capture_output=True
+                ).returncode,
+                2,
+            )
+            self.assertIn("requested margin", (root / "summary").read_text())
             (job / "junk.csv").touch()
             self.assertEqual(cli("review", job).returncode, 2)
+
+    def test_claims(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as temp:
+            f = Path(temp) / "rows.json"
+
+            def run(t, guard=1):
+                def sample(time):
+                    return {
+                        "base": [1] * 24,
+                        "control": [1] * 24,
+                        "candidate": [time] * 24,
+                    }
+
+                rows = {"128": sample(t)}
+                if guard:
+                    rows["129"] = sample(guard)
+                f.write_text(json.dumps(rows))
+                return cli(
+                    "timings", f, "--require-faster", "128", "--require-case", "129"
+                )
+
+            self.assertEqual(run(0.8).returncode, 0)
+            self.assertEqual(run(0.8, 1.2).returncode, 1)
+            self.assertEqual(run(1).returncode, 2)
+            self.assertIn("missing required cases", run(0.8, None).stderr)
+
+    def test_shadowed_slowdown(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "times.json"
+
+            def row(t):
+                return json.dumps(
+                    {"base": [100] * 12, "control": [100] * 12, "candidate": [t] * 12}
+                )
+
+            path.write_text('{"x":' + row(150) + ',"x":' + row(80) + "}")
+            result = cli("timings", path)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("duplicate JSON field", result.stderr)
 
     def test_old_csv(self):
         r = cli("audit", ROOT / "examples/gemm.csv")

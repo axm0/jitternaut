@@ -7,10 +7,12 @@ import itertools
 import json
 import math
 import random
-import statistics
 import subprocess
 import sys
 from pathlib import Path
+
+from evidence import parse
+from timing import compare
 
 STAGES = ["0_naive", "1_coalesced", "2_smem_tiled", "3_reg_tiled", "4_vectorized"]
 SIZES = (1024, 2048, 4096)
@@ -22,105 +24,22 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def interval(xs, comparisons):
-    """Distribution-free median interval. Bonferroni across all contrasts."""
-    n = len(xs)
-    tail = 0
-    for k in range(n // 2):
-        tail += math.comb(n, k)
-        if 40 * comparisons * tail > 2**n:
-            break
-    else:
-        raise ValueError("invalid sample count")
-    require(k > 0, "too few independent blocks for simultaneous intervals")
-    ordered = sorted(xs)
-    return statistics.median(xs), ordered[k - 1], ordered[-k]
-
-
-def compare(samples, margin):
-    require(0 < margin < 100 and samples, "invalid margin or empty study")
-    rows = []
-    warnings = []
-    counts = set()
-    for name, (base, control, candidate) in sorted(samples.items()):
-        for series in (base, control, candidate):
-            require(
-                isinstance(series, list) and 12 <= len(series) <= 1000,
-                f"{name}: expected 12 to 1000 blocks",
-            )
-            counts.add(len(series))
-            require(
-                all(
-                    type(x) in (float, int) and math.isfinite(x) and x > 0
-                    for x in series
-                ),
-                f"{name}: invalid time",
-            )
-        require(len(counts) == 1, "unmatched block counts")
-
-        def change(x, y):
-            ratios = [100 * (b / a - 1) for a, b in zip(x, y)]
-            require(all(map(math.isfinite, ratios)), "invalid ratio")
-            return interval(ratios, 3 * len(samples))
-
-        aa, ab, cb = (
-            change(base, control),
-            change(base, candidate),
-            change(control, candidate),
-        )
-
-        def equivalent(ci):
-            return ci[1] >= -margin and ci[2] <= margin
-
-        if not equivalent(aa):
-            verdict = "noisy control"
-            if min(ab[1], cb[1]) > margin:
-                warnings.append(f"{name} took longer than both baselines")
-            elif max(ab[2], cb[2]) < -margin:
-                warnings.append(f"{name} took less time than both baselines")
-        elif min(ab[1], cb[1]) > margin:
-            verdict = "slower"
-        elif max(ab[2], cb[2]) < -margin:
-            verdict = "faster"
-        elif equivalent(ab) and equivalent(cb):
-            verdict = "within margin"
-        else:
-            verdict = "inconclusive"
-        medians = " / ".join(
-            f"{statistics.median(x):.5g}" for x in (base, control, candidate)
-        )
-        rows.append((name, medians, aa, ab, cb, verdict))
-
-    def cell(ci):
-        return "{:+.2f}% [{:+.2f}, {:+.2f}]".format(*ci)
-
-    print(
-        f"Time change, lower is better. {counts.pop()} blocks, ±{margin:g}% margin.\n"
-    )
-    print(
-        "| Case | Medians (base / repeat / candidate) | Control vs base | Candidate vs base | Candidate vs control | Result |"
-    )
-    print("|---|---:|---:|---:|---:|---|")
-    for name, medians, aa, ab, cb, v in rows:
-        print(f"| {name} | {medians} | {cell(aa)} | {cell(ab)} | {cell(cb)} | {v} |")
-    if warnings:
-        print("\nRecheck these cases. Control variability prevents a verdict.")
-        for warning in warnings:
-            print(f"- {warning}.")
-    flags = {r[-1] for r in rows}
-    if "slower" in flags:
-        return 1
-    if flags & {"inconclusive", "noisy control"}:
-        return 2
-    return 0
-
-
-def read_csv(path):
+def read_csv(path, *, require_timed=False):
     data = {}
     with path.open(newline="") as f:
         reader = csv.DictReader(f, strict=True)
         headers = reader.fieldnames or []
         require(len(headers) == len(set(headers)), f"{path}: duplicate column")
+        timed_cols = {"timed_rel_fro_err", "timed_max_abs_err"}
+        has_timed = timed_cols.issubset(headers)
+        require(
+            has_timed or not timed_cols.intersection(headers),
+            f"{path}: incomplete timed error columns",
+        )
+        require(
+            has_timed or not require_timed,
+            f"{path}: missing timed output check. Apply adapters/timed-output.patch and rebuild both binaries.",
+        )
         for r in reader:
             require(None not in r and None not in r.values(), f"{path}: malformed row")
             shape = tuple(int(r[k]) for k in ("M", "N", "K"))
@@ -138,8 +57,16 @@ def read_csv(path):
                 and min(rel, absolute) >= 0,
                 f"{path}: invalid measurement",
             )
-            data[key] = (ms, rel, absolute, r["gpu"])
-    require(len({v[3] for v in data.values()}) == 1, f"{path}: missing or mixed GPUs")
+            checks = {"warmup": (rel, absolute)}
+            if has_timed:
+                timed = float(r["timed_rel_fro_err"]), float(r["timed_max_abs_err"])
+                require(
+                    all(math.isfinite(x) and x >= 0 for x in timed),
+                    f"{path}: invalid timed error",
+                )
+                checks["last timed output"] = timed
+            data[key] = (ms, checks, r["gpu"])
+    require(len({v[2] for v in data.values()}) == 1, f"{path}: missing or mixed GPUs")
     return data
 
 
@@ -150,7 +77,8 @@ def audit(path):
         missing = [n for n in SIZES if ((n, n, n), stage) not in data]
         if missing:
             print(stage, "missing", *missing)
-    for (shape, stage), (_, rel, absolute, _) in data.items():
+    for (shape, stage), (_, checks, _) in data.items():
+        rel, absolute = checks["warmup"]
         if stage != "5_cublas" and rel == absolute == 0:
             print(stage, shape, "exact match reported; verify independently")
     print("No paired blocks or baseline repeat. No speed verdict.")
@@ -206,7 +134,15 @@ def collect(args):
                 "--csv",
                 str(target),
             ]
-            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, timeout=300)
+            try:
+                subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, timeout=300)
+            except subprocess.CalledProcessError as exc:
+                if exc.returncode != 3:
+                    raise
+                print(f"Numerical check failed in {target.name}. Collection stopped.")
+                return 1
+            if i == 0:
+                read_csv(target, require_timed=True)
             with log.open("a") as f:
                 print(json.dumps([i, role, digest(target)]), file=f)
     require([digest(p) for p in binaries] == fingerprints, "binary changed during run")
@@ -239,13 +175,17 @@ def validate(p):
     require(0 < p["margin"] < 100 and 0 < p["max_abs"] < math.inf, "bad tolerances")
 
 
-def review(root):
+def review(root, *, margin=None, **criteria):
     require(
         (root / "complete").read_text() == digest(root / "plan.json"),
         "plan changed or run incomplete",
     )
-    p = json.loads((root / "plan.json").read_text())
+    p = parse((root / "plan.json").read_text())
     validate(p)
+    require(
+        margin is None or margin == p["margin"],
+        "requested margin differs from the collection plan",
+    )
     lines = (root / "order.jsonl").read_text().splitlines()
     expected = [(i, r) for i, order in schedule(p["blocks"], p["seed"]) for r in order]
     require(len(lines) == len(expected), "incomplete or extra observations")
@@ -260,22 +200,25 @@ def review(root):
     for (i, role), line in zip(expected, lines):
         path = root / f"{i}-{role}.csv"
         require(
-            json.loads(line) == [i, role, digest(path)],
+            parse(line) == [i, role, digest(path)],
             f"order or file changed at {path}",
         )
         stage = STAGES[p["stages"][int(role == "candidate")]]
-        data = read_csv(path)
+        data = read_csv(path, require_timed=True)
         require(
             set(data) == {((n, n, n), s) for n in samples for s in (stage, "5_cublas")},
             f"{path}: wrong stages or shape coverage",
         )
         for n in samples:
-            ms, rel, absolute, gpu = data[(n, n, n), stage]
+            ms, checks, gpu = data[(n, n, n), stage]
             devices.add(gpu)
-            if rel == absolute == 0:
-                exact.add(n)
-            if rel >= 1e-4 or absolute > p["max_abs"]:
-                failures.append(f"{path.name} size {n} rel={rel:g} abs={absolute:g}")
+            for phase, (rel, absolute) in checks.items():
+                if rel == absolute == 0:
+                    exact.add(n)
+                if rel >= 1e-4 or absolute > p["max_abs"]:
+                    failures.append(
+                        f"{path.name} size {n} {phase} rel={rel:g} abs={absolute:g}"
+                    )
             samples[n][ROLES.index(role)].append(ms)
     require(len(devices) == 1, "GPU changed between runs")
     print(
@@ -286,7 +229,7 @@ def review(root):
     if failures:
         print(f"Numerical check failed ({len(failures)}). First failure: {failures[0]}")
         return 1
-    return compare(samples, p["margin"])
+    return compare(samples, p["margin"], **criteria)
 
 
 def read_blocks(path):
@@ -337,7 +280,17 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="action", required=True)
     sub.add_parser("audit").add_argument("file", type=Path)
-    sub.add_parser("review").add_argument("directory", type=Path)
+    review_cmd = sub.add_parser("review")
+    review_cmd.add_argument("directory", type=Path)
+    review_cmd.add_argument(
+        "--margin", type=float, help="require this exact margin in the saved plan"
+    )
+    h = sub.add_parser(
+        "hf", help="audit two Hugging Face Kernels JSONL exports offline"
+    )
+    h.add_argument("base", type=Path)
+    h.add_argument("candidate", type=Path)
+    h.add_argument("--threshold", type=float, default=5)
     b = sub.add_parser("blocks", help="compare timings by explicit block ID")
     b.add_argument("file", type=Path)
     b.add_argument("--margin", type=float, default=2)
@@ -361,24 +314,58 @@ def main():
         "margin": 2.0,
     }.items():
         c.add_argument("--" + name, type=type(default), default=default)
+    import hf_runs
+
+    for cmd in (b, k, review_cmd, *hf_runs.register(sub)):
+        cmd.add_argument(
+            "--engine", help="path to a trusted KernelPair Rust executable"
+        )
+        cmd.add_argument(
+            "--require-faster",
+            action="append",
+            default=[],
+            metavar="CASE",
+            help="require a clear improvement for this case, repeatable",
+        )
+        cmd.add_argument(
+            "--require-case",
+            action="append",
+            default=[],
+            metavar="CASE",
+            help="require coverage of this case, repeatable",
+        )
     args = ap.parse_args()
+    if args.action in ("blocks", "timings", "review", "hf-run", "hf-review"):
+        criteria = {
+            "faster": args.require_faster,
+            "required": args.require_case,
+            "engine": args.engine,
+        }
+    if args.action in ("hf-run", "hf-review"):
+        return hf_runs.run_hf(args, schedule, compare, digest, **criteria)
+    if args.action == "hf":
+        from hf_audit import audit_hf
+
+        return audit_hf(args.base, args.candidate, args.threshold)
     if args.action == "blocks":
         samples = read_blocks(args.file)
         print(
             "Timing only, in milliseconds. Paired by block ID, with matching setup and input labels."
         )
-        return compare(samples, args.margin)
+        return compare(samples, args.margin, **criteria)
     if args.action == "timings":
-        raw = json.loads(args.file.read_text())
+        raw = parse(args.file.read_text())
         require(len(set(args.keys)) == 3, "need three distinct keys")
         print("Timing only. Assumes matching block order in the supplied arrays.")
         return compare(
-            {k: tuple(v[key] for key in args.keys) for k, v in raw.items()}, args.margin
+            {k: tuple(v[key] for key in args.keys) for k, v in raw.items()},
+            args.margin,
+            **criteria,
         )
     if args.action == "collect":
         return collect(args)
     if args.action == "review":
-        return review(args.directory)
+        return review(args.directory, margin=args.margin, **criteria)
     return audit(args.file)
 
 

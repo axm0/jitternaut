@@ -1,0 +1,39 @@
+name: Review KernelPair evidence
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Run ID containing an artifact named kernelpair-evidence
+        required: true
+        type: string
+      format:
+        description: Evidence type
+        type: choice
+        options: [hf, gemm]
+        default: hf
+      target:
+        description: Optional workload that must improve
+        type: string
+        required: false
+permissions:
+  actions: read
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: kernelpair-evidence
+          path: ${{ runner.temp }}/evidence
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+      - uses: ./
+        with:
+          format: ${{ inputs.format }}
+          directory: ${{ runner.temp }}/evidence
+          require-faster: ${{ inputs.target }}

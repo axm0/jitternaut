@@ -1,0 +1,30 @@
+name: KernelPair offline review
+description: Check precomputed HF or native GEMM timing blocks without launching the benchmark
+inputs:
+  format:
+    description: Evidence type (hf or gemm)
+    default: 'hf'
+  directory:
+    description: Path to an unpacked run directory
+    required: true
+  margin:
+    description: Allowed time change in percent
+    default: '2'
+  require-faster:
+    description: Cases that must improve, one per line
+    default: ''
+  require-case:
+    description: Required cases, one per line
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Review recorded timings
+      shell: bash
+      env:
+        KP_FORMAT: ${{ inputs.format }}
+        KP_DIR: ${{ inputs.directory }}
+        KP_MARGIN: ${{ inputs.margin }}
+        KP_TARGETS: ${{ inputs.require-faster }}
+        KP_REQUIRED: ${{ inputs.require-case }}
+      run: python3 -I "$GITHUB_ACTION_PATH/action_review.py"

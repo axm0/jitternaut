@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import kernelpair as k
+from timing import interval
 
 FIXTURE = Path(__file__).resolve().parents[1] / "examples" / "gemm.csv"
 
@@ -79,8 +80,8 @@ class TestPair(unittest.TestCase):
 
     def test_interval(self):
         # For n=12, P[Bin(12,1/2)<=2] = 79/4096.
-        self.assertEqual(k.interval(list(range(12)), 1), (5.5, 2, 9))
-        self.assertEqual(k.interval(list(range(12)), 9), (5.5, 0, 11))
+        self.assertEqual(interval(list(range(12)), 1), (5.5, 2, 9))
+        self.assertEqual(interval(list(range(12)), 9), (5.5, 0, 11))
 
     def run_fixture(self, change=lambda s: s):
         def mock(cmd, **kwargs):
@@ -93,11 +94,21 @@ class TestPair(unittest.TestCase):
                 if line.split(",")[1] in (stage, "5_cublas")
                 and line.split(",")[2] in ("1024", "2048")
             ]
+            lines[0] += ",timed_rel_fro_err,timed_max_abs_err"
+            lines[1:] = [line + ",1e-6,2e-5" for line in lines[1:]]
             txt = "\n".join(lines) + "\n"
             target.write_text(change(txt) if target.name == "3-candidate.csv" else txt)
 
         with patch.object(k.subprocess, "run", side_effect=mock):
             return k.collect(self.args)
+
+    def test_native_wrong_answer(self):
+        with patch.object(
+            k.subprocess, "run", side_effect=k.subprocess.CalledProcessError(3, "bench")
+        ):
+            self.assertEqual(k.collect(self.args), 1)
+        self.assertFalse((self.folder / "complete").exists())
+        self.assertIn("Numerical check failed", self.output.getvalue())
 
     def test_collect_replay(self):
         self.assertEqual(self.run_fixture(), 0)
@@ -109,6 +120,27 @@ class TestPair(unittest.TestCase):
     def test_single_wrong_element(self):
         self.assertEqual(self.run_fixture(lambda s: s.replace("8.01e-05", "0.002")), 1)
         self.assertIn("Numerical check failed", self.output.getvalue())
+
+    def test_fast_wrong_timed_result(self):
+        self.assertEqual(
+            self.run_fixture(lambda s: s.replace(",1e-6,2e-5", ",1e-6,0.02")), 1
+        )
+        self.assertIn("last timed output", self.output.getvalue())
+        self.assertNotIn("faster", self.output.getvalue())
+
+    def test_no_timed_check(self):
+        with self.assertRaisesRegex(ValueError, "missing timed"):
+            self.run_fixture(
+                lambda s: "\n".join(line.rsplit(",", 2)[0] for line in s.splitlines())
+            )
+
+    def test_partial_timed_check(self):
+        with self.assertRaisesRegex(ValueError, "incomplete timed"):
+            self.run_fixture(lambda s: s.replace("timed_max_abs_err", "other"))
+
+    def test_bad_timed_norm(self):
+        with self.assertRaisesRegex(ValueError, "invalid timed"):
+            self.run_fixture(lambda s: s.replace(",1e-6,2e-5", ",nan,0"))
 
     def test_wrong_norm(self):
         self.assertEqual(self.run_fixture(lambda s: s.replace("6.01e-07", "0.0001")), 1)
