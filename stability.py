@@ -2,11 +2,14 @@
 
 import argparse
 import csv
+import hashlib
 import itertools
+import json
 import random
 import statistics
 import subprocess
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -24,20 +27,51 @@ def schedule():
             yield launch, inner
 
 
-def collect(root):
+def collect(root, interval=0):
+    if interval < 0:
+        raise ValueError("interval must be nonnegative")
     root.mkdir(parents=True, exist_ok=False)
-    for launch, inner in schedule():
-        with (root / f"{inner}-{launch}.jsonl").open("x") as out:
-            subprocess.run(
-                [
-                    "target/release/examples/sensitivity",
-                    "stability",
-                    str(launch),
-                    str(inner),
-                ],
-                stdout=out,
-                check=True,
-            )
+    binary = Path("target/release/examples/sensitivity")
+
+    def digest():
+        return hashlib.sha256(binary.read_bytes()).hexdigest()
+
+    identity = digest()
+    plan = {
+        "binary": identity,
+        "interval_s": interval,
+        "orders": list(schedule()),
+        "start": time.time(),
+        "blocks": 48,
+        "margin": 2,
+    }
+    (root / "plan.json").write_text(json.dumps(plan, indent=2))
+    start = time.monotonic()
+    with (root / "progress.log").open("x") as log:
+        for index, group in itertools.groupby(plan["orders"], lambda x: x[0]):
+            if interval:
+                target = start + index * interval
+                delay = target - time.monotonic()
+                if delay > 0:
+                    time.sleep(delay)
+                if time.monotonic() - target >= min(60, interval):
+                    raise RuntimeError(
+                        f"missed launch {index}, stopping without catch-up"
+                    )
+            for launch, inner in group:
+                if digest() != identity:
+                    raise RuntimeError("benchmark executable changed during collection")
+                print(time.time(), launch, inner, "start", file=log, flush=True)
+                with (root / f"{inner}-{launch}.jsonl").open("x") as out:
+                    subprocess.run(
+                        [str(binary), "stability", str(launch), str(inner)],
+                        stdout=out,
+                        check=True,
+                        timeout=60,
+                    )
+                print(time.time(), launch, inner, "done", file=log, flush=True)
+    if digest() != identity:
+        raise RuntimeError("benchmark executable changed during collection")
 
 
 def replay_pair(row):
@@ -220,7 +254,16 @@ if __name__ == "__main__":
         action="store_true",
         help="emit CSV counts for every process and workload change",
     )
+    cli.add_argument(
+        "--interval-seconds",
+        type=int,
+        help="space the starts of the 12 launch groups during collection",
+    )
     args = cli.parse_args()
+    if args.interval_seconds is not None and (
+        not args.collect or args.interval_seconds < 0
+    ):
+        cli.error("--interval-seconds requires --collect and a nonnegative interval")
     if args.collect:
-        collect(args.directory)
+        collect(args.directory, args.interval_seconds or 0)
     summarize(args.directory, by_launch=args.by_launch)

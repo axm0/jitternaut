@@ -41,6 +41,13 @@ python3 stability.py --collect runs/stability
 python3 stability.py runs/stability
 ```
 
+To spread the 12 launch groups over 55 minutes, use a new directory and
+add `--interval-seconds 300` to the collection command. The collector
+writes the schedule and executable digest to `plan.json` and timestamps
+each process in `progress.log`. It stops if the executable changes or a
+group starts late by a full interval or 60 seconds, whichever is shorter.
+It never compresses missed windows into a burst.
+
 Use `python3 stability.py runs/stability --by-launch` to export CSV counts
 for each launch, duration and work change. Each row covers all ten trials.
 The final two columns count outcomes that also passed the unchanged control.
