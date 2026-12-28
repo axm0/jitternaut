@@ -1,9 +1,12 @@
+import csv
+import io
 import unittest
+from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from sensitivity import ORDERS
-from stability import collect, replay_pair, schedule
+from stability import collect, replay_pair, schedule, write_launches
 from timing import plan_criteria
 
 
@@ -19,6 +22,25 @@ class Stability(unittest.TestCase):
             "verdict": ["within margin", "faster"],
             "exit": 0,
         }
+
+    def test_launch_report_keeps_failed_controls(self):
+        counts = Counter(
+            {
+                (True, "faster"): 3,
+                (False, "faster"): 2,
+                (False, "tail risk"): 4,
+                (True, "slower"): 1,
+            }
+        )
+        output = io.StringIO()
+        write_launches({(2, 512, -3): counts}, output)
+        (row,) = csv.DictReader(io.StringIO(output.getvalue()))
+        self.assertEqual(row["trials"], "10")
+        self.assertEqual(row["control_ties"], "4")
+        self.assertEqual(row["faster"], "5")
+        self.assertEqual(row["faster_and_control_tied"], "3")
+        self.assertEqual(row["review"], "4")
+        self.assertEqual(row["slower"], "1")
 
     def test_plan_rejects_bare_name(self):
         with self.assertRaises(ValueError):

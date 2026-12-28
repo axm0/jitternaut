@@ -41,6 +41,10 @@ python3 stability.py --collect runs/stability
 python3 stability.py runs/stability
 ```
 
+Use `python3 stability.py runs/stability --by-launch` to export CSV counts
+for each launch, duration and work change. Each row covers all ten trials.
+The final two columns count outcomes that also passed the unchanged control.
+
 Each of 12 groups launches three processes, one per duration. Each launch
 order occurs twice. Within a group the three processes use the same seed
 and matched orders. Each process runs 10 shuffled sets of six work changes

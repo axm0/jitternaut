@@ -1,10 +1,12 @@
 """Run or audit a fixed interleaved CPU calibration, retaining every observation."""
 
 import argparse
+import csv
 import itertools
 import random
 import statistics
 import subprocess
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -78,7 +80,49 @@ def replay_pair(row):
     return result["cases"]
 
 
-def summarize(root):
+def write_launches(counts, stream):
+    """Each row includes every trial, even when the unchanged case failed."""
+    writer = csv.writer(stream, lineterminator="\n")
+    writer.writerow(
+        [
+            "launch",
+            "inner",
+            "work_pct",
+            "trials",
+            "control_ties",
+            "faster",
+            "slower",
+            "within_margin",
+            "review",
+            "faster_and_control_tied",
+            "within_margin_and_control_tied",
+        ]
+    )
+    for (launch, inner, effect), outcomes in sorted(counts.items()):
+        total = outcomes.total()
+        by_status = Counter()
+        for (tied, status), n in outcomes.items():
+            by_status[status] += n
+        writer.writerow(
+            [
+                launch,
+                inner,
+                effect,
+                total,
+                sum(n for (tied, _), n in outcomes.items() if tied),
+                by_status["faster"],
+                by_status["slower"],
+                by_status["within margin"],
+                total
+                - sum(by_status[key] for key in ("faster", "slower", "within margin")),
+                outcomes[True, "faster"],
+                outcomes[True, "within margin"],
+            ]
+        )
+
+
+def summarize(root, *, by_launch=False):
+    launches = {}
     seen = set()
     counts = Counter()
     stable = Counter()
@@ -114,6 +158,9 @@ def summarize(root):
             control[inner, aa["verdict"]] += 1
             slow[inner] += aa["slow_blocks"]
             good = aa["verdict"] == "within margin"
+            launches.setdefault((launch, inner, effect), Counter())[
+                good, test["verdict"]
+            ] += 1
             counts[inner, effect, test["verdict"]] += 1
             if good:
                 stable[inner, effect, test["verdict"]] += 1
@@ -121,6 +168,9 @@ def summarize(root):
                 baseline[inner].extend(zip(w, t, strict=True))
     if seen != expected:
         raise ValueError("incomplete run")
+    if by_launch:
+        write_launches(launches, sys.stdout)
+        return
     print("Observed thread QoS codes (0 if unavailable)", sorted(qos))
     for inner, data in baseline.items():
         print(
@@ -165,7 +215,12 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("directory", type=Path)
     cli.add_argument("--collect", action="store_true")
+    cli.add_argument(
+        "--by-launch",
+        action="store_true",
+        help="emit CSV counts for every process and workload change",
+    )
     args = cli.parse_args()
     if args.collect:
         collect(args.directory)
-    summarize(args.directory)
+    summarize(args.directory, by_launch=args.by_launch)
