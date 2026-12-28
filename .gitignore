@@ -1,0 +1,4 @@
+__pycache__/
+.venv/
+.ruf*_cache/
+runs/
