@@ -74,3 +74,30 @@ process exit means the experiment was collected and replayed successfully.
 For an individual benchmark use the normal CLI with `--require-tie`
 and, if needed, `--require-faster`. The supplied control must be a real
 workload in the evidence. The CLI cannot verify that its code is identical.
+
+## Repeat across 55 minutes
+
+A second run used the same seeds, cases, order, decision rules and M4 Max.
+The 12 groups started five minutes apart. Every start was within 31 ms of
+its scheduled offset. The recorded binary digest matched on completion.
+Replay agreed with the original output for all 2,160 trials.
+
+| Steps | Control ties / 720 | −3% detected / 120 | −3% with control tied / 120 | −5% detected / 120 | −5% with control tied / 120 |
+|---:|---:|---:|---:|---:|---:|
+| 128 | 328 | 96 | 44 | 114 | 48 |
+| 512 | 555 | 105 | 91 | 104 | 92 |
+| 2048 | 148 | 99 | 21 | 100 | 25 |
+
+At 512 steps the joint counts rose from 42 to 91 for −3% work and from
+39 to 92 for −5%. The raw −5% count fell from 108 to 104. Much of the
+difference came from more controls meeting the equivalence requirement.
+The joint −3% result was zero out of ten in two windows and ten out of
+ten in four. The shorter 128-step case lost control ties. No directional
+calls occurred at zero or −2% work in either run.
+
+These separate sessions cannot isolate the effect of spacing from changes
+in background activity, scheduling or machine state. Retain the control
+requirement when a false win would be costly. The results do not establish
+a universally reliable batch size or GPU sensitivity.
+
+See [all spaced counts](spaced.txt) and [the first run](stability.txt).
