@@ -172,6 +172,34 @@ def native(study, engine):
     return report
 
 
+def order_diagnostics(blocks, orders):
+    """Describe validated acquisition order without changing any decision."""
+    by_position = [[], [], []]
+    drift = []
+    worst = []
+    for i, ((base, repeat, candidate), order) in enumerate(
+        zip(blocks, orders, strict=True)
+    ):
+        earlier, later = (
+            (base, repeat)
+            if order.index("base") < order.index("control")
+            else (repeat, base)
+        )
+        fastest, slowest = sorted((base, repeat))
+        drift.append((later - earlier) / earlier * 100)
+        by_position[order.index("candidate")].append(
+            (candidate - fastest) / fastest * 100
+        )
+        worst.append((candidate - slowest) / slowest * 100)
+    if any(len(group) * 3 != len(blocks) for group in by_position):
+        raise ValueError("unbalanced candidate positions")
+    return {
+        "positions": [middle(sorted(group)) for group in by_position],
+        "drift": middle(sorted(drift)),
+        "worst_block": max(range(len(worst)), key=worst.__getitem__),
+    }
+
+
 def render(report):
     n = report["blocks"]
     print(f"Time change, lower is better. {n} blocks, ±{report['margin']:g}% margin.\n")
@@ -194,6 +222,14 @@ def render(report):
         print(
             f"Candidate exceeded both baselines by more than the margin in {row['slow_blocks']}/{n} blocks. Worst change vs slower baseline {row['worst_change']:+.2f}%."
         )
+        if "order" in row:
+            info = row["order"]
+            positions = " / ".join(f"{v:+.2f}%" for v in info["positions"])
+            print(
+                f"Median change vs faster baseline with candidate first / middle / last ({n // 3} blocks each): {positions}. Later vs earlier baseline {info['drift']:+.2f}%."
+            )
+            if row["slow_blocks"]:
+                print(f"Largest slowdown in block {info['worst_block']} (zero-based).")
         if row["verdict"] == "tail risk":
             print(
                 "Review required. More than 10% of blocks exceeded the margin or at least one took twice as long as both baselines."
@@ -221,7 +257,9 @@ def render(report):
     return report["exit"]
 
 
-def compare(samples, margin, *, faster=(), required=(), ties=(), engine=None):
+def compare(
+    samples, margin, *, faster=(), required=(), ties=(), engine=None, orders=None
+):
     if engine == "":
         raise ValueError("empty engine path")
     if type(margin) not in (float, int) or not 0 < margin < 100 or not samples:
@@ -258,7 +296,11 @@ def compare(samples, margin, *, faster=(), required=(), ties=(), engine=None):
             {"name": str(name), "blocks": list(zip(*series, strict=True))}
         )
     report = native(study, engine) if engine is not None else reference(study)
-    for row, series in zip(report["cases"], sorted(samples.items()), strict=True):
+    for row, series, case in zip(
+        report["cases"], sorted(samples.items()), study["cases"], strict=True
+    ):
+        if orders is not None:
+            row["order"] = order_diagnostics(case["blocks"], orders)
         row["times"] = " / ".join(f"{middle(sorted(x)):.5g}" for x in series[1])
     return render(report)
 

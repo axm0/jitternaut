@@ -73,7 +73,8 @@ def run_hf(args, schedule, compare, digest, **criteria):
         or not 0 < args.margin < 100
     ):
         raise ValueError("invalid settings, use 12 to 996 blocks in multiples of six")
-    order = [(i, role) for i, roles in schedule(blocks, plan["seed"]) for role in roles]
+    orders = list(schedule(blocks, plan["seed"]))
+    order = [(i, role) for i, roles in orders for role in roles]
     if collecting:
         root.mkdir(parents=True, exist_ok=False)
         meta.write_text(json.dumps(plan, indent=2))
@@ -169,4 +170,6 @@ def run_hf(args, schedule, compare, digest, **criteria):
         print("Same reported kernel revision. Treat this as a repeatability check.")
         if criteria.get("faster"):
             raise ValueError("a speedup claim requires distinct kernel revisions")
-    return compare(samples, args.margin, **criteria)
+    return compare(
+        samples, args.margin, orders=[roles for _, roles in orders], **criteria
+    )

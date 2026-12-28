@@ -191,7 +191,8 @@ def review(root, *, margin=None, **criteria):
         "requested margin differs from the collection plan",
     )
     lines = (root / "order.jsonl").read_text().splitlines()
-    expected = [(i, r) for i, order in schedule(p["blocks"], p["seed"]) for r in order]
+    orders = list(schedule(p["blocks"], p["seed"]))
+    expected = [(i, r) for i, order in orders for r in order]
     require(len(lines) == len(expected), "incomplete or extra observations")
     require(
         {f.name for f in root.glob("*.csv")} == {f"{i}-{r}.csv" for i, r in expected},
@@ -236,7 +237,9 @@ def review(root, *, margin=None, **criteria):
     print(
         f"Reported output checks passed for all stages under test (relative error < 1e-4, absolute error <= {p['max_abs']:g})."
     )
-    return compare(samples, p["margin"], **criteria)
+    return compare(
+        samples, p["margin"], orders=[roles for _, roles in orders], **criteria
+    )
 
 
 def read_blocks(path):

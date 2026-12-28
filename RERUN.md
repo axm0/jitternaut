@@ -36,6 +36,21 @@ directory with plan.json, complete.json and every JSONL file can be reviewed.
 An inconclusive result exits 2 and can still have a complete artifact.
 A failed CLI invocation stops collection and leaves incomplete evidence.
 
+## Diagnose order effects
+
+For verified GEMM and Hugging Face schedules, the report groups blocks by
+whether the candidate ran first, second or third. Each number is the median
+change against the faster baseline in the same block. A separate number
+compares the later baseline to the earlier one. Positive means more elapsed
+time. For example, a candidate that only wins when run last merits a check
+for warm-up or cache effects. The group sizes can be small and these
+descriptive numbers do not change the verdict.
+
+If a candidate exceeds the margin against both baselines, the report names
+the worst block. Block 3 maps to `3-candidate.csv` in GEMM and
+`003-candidate.jsonl` in Hugging Face. Raw imports omit this analysis
+because the order of rows need not reflect execution order.
+
 ## GitHub Actions
 
 Choose `hf` for Hugging Face runs or `gemm` for native CUDA runs.
