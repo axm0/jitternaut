@@ -6,7 +6,10 @@ import math
 import random
 import subprocess
 
-from evidence import parse
+if __package__:
+    from .evidence import parse
+else:
+    from evidence import parse
 
 
 def identity(runner):

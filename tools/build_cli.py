@@ -5,6 +5,11 @@ from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
+    "order_demo.py",
+    "calibration/order_bias.csv",
+    "guardrails.py",
+    "presentation.py",
+    "compare_api.py",
     "evidence.py",
     "hf_audit.py",
     "hf_runs.py",

@@ -209,3 +209,44 @@ Run `python3 tools/build_cli.py` from the repository root and copy
 `target/jitternaut.pyz` anywhere. The archive contains the Python CLI and
 the recorded demo. The Rust engine, CUDA sources and benchmark dependencies
 are separate. Use the checkout for building CUDA adapters.
+
+## Plan a run
+
+```sh
+jitternaut plan --cases 35 --ms-per-run 2
+jitternaut plan --cases 2 --max-p95 5
+```
+
+The first design needs at least 13 blocks for simultaneous intervals. Use 18 for balanced positions. The estimate counts three timed batches per case per block. Enter the cost of one batch. Warmup, checks, setup and scheduling add time. More blocks may be needed for a useful interval. Fix the sample count and budgets before measuring.
+
+## Collect from Python
+
+Install this checkout with `python3 -m pip install .` in your PyTorch environment.
+Run the [notebook](examples/compare.ipynb) for CPU, CUDA and Triton examples.
+The collector also has synchronization paths for MPS, ROCm and XPU. Device support depends on your PyTorch build.
+
+Pass a tensor, a tuple of positional tensors or a dictionary mapping case names to either. The functions must return fresh, finite tensors and leave the inputs unchanged. Arguments must have independent storage and cloneable strides. Cloning can change storage offsets. The collector compares against the first baseline output, so use a trusted baseline. It checks two individual calls per function and the last result of each warmup and timed batch. It cannot prove that a stateful function recomputes every result. Supply both `rtol` and `atol` to override PyTorch tolerances. Invalid input or incorrect results raise exceptions.
+
+The default uses 24 blocks, 5 warmup calls and 10 calls per timed batch. Each group of six blocks uses every order once, shuffled with a local seed. Device synchronization brackets wall timing. Allocations, Python dispatch and work on competing streams can affect the result. A p95 of batch averages describes batches. For individual request timings, choose `iterations=1` and account for dispatch and synchronization overhead.
+
+Save the raw timings from the README example and replay with the same policy.
+
+```python
+import json
+from pathlib import Path
+
+Path("trial.json").write_text(json.dumps(report["timings"]))
+print(report["exit"], report["collection"])
+```
+
+```sh
+jitternaut timings trial.json --strict-order --require-faster default --max-mean 5 --brief --card trial.svg
+```
+
+The timing export omits the policy and correctness checks. Keep the full report for provenance. Reapply your required cases, thresholds and margin when replaying. Cards are timing summaries and require a new SVG filename. Omit `--brief` for full diagnostics. Set `NO_COLOR=1` for plain terminal output.
+
+## Import order and latency limits
+
+Add a `position` column to CSV with 1, 2 or 3 for the chronological position within each case and block. For JSON, add `orders` inside each case, one list of the three roles per block, for example `["control", "candidate", "base"]`. All six permutations must appear equally often per case. File order carries no meaning for CSV. Explicit unbalanced positions fail validation. Older files lacking position information receive a warning. Use `--strict-order` to reject them. Balanced labels alone cannot prove honest randomization or independence.
+
+Optional `--max-mean` and `--max-p95` are percentage increases allowed over the better of the two corresponding baseline statistics. A breach fails the policy even if the median improves. They are observed limits without confidence bounds. The nearest-rank p95 needs at least 100 measurements per role, or 102 blocks for a balanced run. Too few samples for a requested p95 budget means review unless a failure already exists. Saved collector plans retain their budgets on replay. A replay may tighten them.

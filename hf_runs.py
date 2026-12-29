@@ -6,9 +6,14 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from evidence import parse
-from hf_audit import CONTEXT, read_run
-from timing import plan_criteria
+if __package__:
+    from .evidence import parse
+    from .hf_audit import CONTEXT, read_run
+    from .timing import plan_criteria
+else:
+    from evidence import parse
+    from hf_audit import CONTEXT, read_run
+    from timing import plan_criteria
 
 
 def register(sub):

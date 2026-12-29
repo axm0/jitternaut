@@ -2,7 +2,10 @@
 
 import math
 
-from evidence import parse
+if __package__:
+    from .evidence import parse
+else:
+    from evidence import parse
 
 CONTEXT = (
     "benchmark_sha",

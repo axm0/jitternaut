@@ -7,9 +7,9 @@ on:
         required: true
         type: string
       format:
-        description: Evidence type
+        description: Evidence type (upload imports as trial.csv or trial.json)
         type: choice
-        options: [hf, gemm]
+        options: [hf, gemm, csv, json]
         default: hf
       margin:
         description: Expected margin in percent, matching the saved plan
@@ -44,7 +44,7 @@ jobs:
       - uses: ./
         with:
           format: ${{ inputs.format }}
-          directory: ${{ runner.temp }}/evidence
+          directory: ${{ runner.temp }}/evidence${{ inputs.format == 'csv' && '/trial.csv' || inputs.format == 'json' && '/trial.json' || '' }}
           margin: ${{ inputs.margin }}
           require-tie: ${{ inputs.control }}
           require-faster: ${{ inputs.target }}

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import jitternaut as k
+import timing
 from timing import interval
 
 FIXTURE = Path(__file__).resolve().parents[1] / "examples" / "gemm.csv"
@@ -40,38 +41,44 @@ class TestPair(unittest.TestCase):
         samples = {
             n: ([100] * 24, [100] * 24, [t] * 24) for n, t in enumerate([20, 25, 110])
         }
-        self.assertEqual(k.compare(samples, 2), 1)
+        self.assertEqual(timing.compare(samples, 2), 1)
         self.assertIn("slower", self.output.getvalue())
 
     def test_noisy_control(self):
-        self.assertEqual(k.compare({"x": ([100] * 24, [110] * 24, [60] * 24)}, 2), 0)
+        self.assertEqual(
+            timing.compare({"x": ([100] * 24, [110] * 24, [60] * 24)}, 2), 0
+        )
 
     def test_control_noise_preserves_evidence(self):
-        self.assertEqual(k.compare({"check": ([10] * 24, [11] * 24, [139] * 24)}, 2), 1)
+        self.assertEqual(
+            timing.compare({"check": ([10] * 24, [11] * 24, [139] * 24)}, 2), 1
+        )
         self.assertIn("10 / 11 / 139", self.output.getvalue())
         self.assertIn("slower", self.output.getvalue())
         self.assertIn("noisy control", self.output.getvalue())
 
     def test_no_direction_when_control_straddles_candidate(self):
-        self.assertEqual(k.compare({"case": ([10] * 24, [12] * 24, [11] * 24)}, 2), 2)
+        self.assertEqual(
+            timing.compare({"case": ([10] * 24, [12] * 24, [11] * 24)}, 2), 2
+        )
         self.assertNotIn("than both baselines", self.output.getvalue())
 
     def test_invalid_inputs_never_pass(self):
         samples = {"x": ([1] * 24,) * 3}
         with self.assertRaises(ValueError):
-            k.compare(samples, 2, engine="")
+            timing.compare(samples, 2, engine="")
         with self.assertRaises(ValueError):
-            k.compare(samples, True)
+            timing.compare(samples, True)
         with self.assertRaises(ValueError):
-            k.compare({"x": ([10**400] * 24,) * 3}, 2)
+            timing.compare({"x": ([10**400] * 24,) * 3}, 2)
 
     def test_equal(self):
-        self.assertEqual(k.compare({"x": ([1] * 24,) * 3}, 2), 0)
+        self.assertEqual(timing.compare({"x": ([1] * 24,) * 3}, 2), 0)
         self.assertIn("within margin", self.output.getvalue())
 
     def test_uncertain(self):
         self.assertEqual(
-            k.compare({"x": ([100] * 24, [100] * 24, [90, 110] * 12)}, 2), 2
+            timing.compare({"x": ([100] * 24, [100] * 24, [90, 110] * 12)}, 2), 2
         )
 
     def test_unpaired(self):
@@ -80,7 +87,7 @@ class TestPair(unittest.TestCase):
 
     def test_imbalance(self):
         with self.assertRaises(ValueError):
-            k.compare({"x": ([1] * 24, [1] * 23, [1] * 24)}, 2)
+            timing.compare({"x": ([1] * 24, [1] * 23, [1] * 24)}, 2)
 
     def test_order(self):
         orders = list(k.schedule(24, 42))

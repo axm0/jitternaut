@@ -1,12 +1,21 @@
 name: Jitternaut offline review
-description: Check precomputed HF or native GEMM timing blocks without launching the benchmark
+description: Check precomputed CSV, JSON, HF or GEMM timings without launching the benchmark
 inputs:
   format:
-    description: Evidence type (hf or gemm)
+    description: Evidence type (csv, json, hf or gemm)
     default: 'hf'
   directory:
-    description: Path to an unpacked run directory
+    description: CSV or JSON file, or unpacked HF or GEMM directory
     required: true
+  strict-order:
+    description: Require balanced execution order metadata on CSV or JSON imports
+    default: 'true'
+  max-mean:
+    description: Maximum allowed mean increase in percent
+    default: ''
+  max-p95:
+    description: Maximum allowed p95 increase in percent
+    default: ''
   margin:
     description: Allowed time change in percent
     default: '2'
@@ -19,14 +28,22 @@ inputs:
   require-case:
     description: Required cases, one per line
     default: ''
+outputs:
+  verdict:
+    description: passed, failed or review
+    value: ${{ steps.replay.outputs.verdict }}
 runs:
   using: composite
   steps:
     - name: Review recorded timings
+      id: replay
       shell: bash
       env:
         JITTERNAUT_FORMAT: ${{ inputs.format }}
         JITTERNAUT_DIR: ${{ inputs.directory }}
+        JITTERNAUT_STRICT_ORDER: ${{ inputs.strict-order }}
+        JITTERNAUT_MAX_MEAN: ${{ inputs.max-mean }}
+        JITTERNAUT_MAX_P95: ${{ inputs.max-p95 }}
         JITTERNAUT_MARGIN: ${{ inputs.margin }}
         JITTERNAUT_TARGETS: ${{ inputs.require-faster }}
         JITTERNAUT_TIES: ${{ inputs.require-tie }}

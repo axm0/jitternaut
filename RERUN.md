@@ -48,8 +48,7 @@ descriptive numbers do not change the verdict.
 
 If a candidate exceeds the margin against both baselines, the report names
 the worst block. Block 3 maps to `3-candidate.csv` in GEMM and
-`003-candidate.jsonl` in Hugging Face. Raw imports omit this analysis
-because the order of rows need not reflect execution order.
+`003-candidate.jsonl` in Hugging Face. Imported timings need explicit execution order for this analysis. CSV row order alone does not establish execution order.
 
 ## GitHub Actions
 
@@ -79,3 +78,68 @@ even when a noisy result caused a nonzero exit.
 
 Never execute a pull request's benchmark on a privileged runner. The replay
 workflow does not build kernels, post comments or require write permissions.
+
+### Imported timings in CI
+
+Use the action in a job that already has a CSV or JSON file. The
+`directory` input also accepts a file path. Here the job uses a trusted
+Jitternaut checkout at `./jitternaut`. Consumers can replace `./jitternaut`
+with `axm0/jitternaut@` followed by the full commit SHA they reviewed.
+
+```yaml
+- uses: ./jitternaut
+  id: latency
+  with:
+    format: csv
+    directory: measurements/trial.csv
+    require-faster: square
+    max-mean: '0'
+    max-p95: '5'
+```
+
+Use `format: json` for JSON arrays. The [import guide](GUIDE.md#import-timings-from-another-harness)
+describes the evidence. To send a Python comparison to CI, save its raw
+timings with the following code, then repeat the margin, budgets and case
+requirements in your workflow. The raw timings omit those settings.
+
+```python
+import json
+from pathlib import Path
+
+Path("trial.json").write_text(json.dumps(report["timings"], allow_nan=False))
+```
+
+The action checks execution order by default.
+Record CSV positions or JSON orders when collecting the timings.
+Only set `strict-order: 'false'` for exploratory replay of older evidence
+without order metadata. Setting a p95 budget requires at least 100 blocks,
+or 102 with balanced order. Both latency limits are optional percentages
+and also apply to GEMM and HF runs. Timing imports require a separate
+correctness check.
+
+The step writes a job summary and exposes `steps.latency.outputs.verdict`.
+Only `passed` succeeds. Both `failed` and `review` stop the job by default.
+For manual dispatch, put `trial.csv` or `trial.json` at the artifact root.
+
+## Local agent integration
+
+Install the optional MCP server from a trusted checkout with
+`python -m pip install '.[mcp]'`. Point your MCP client's stdio configuration
+at the installed command. Use its absolute path if the client runs outside
+the virtual environment.
+
+```json
+{"mcpServers":{"jitternaut":{"command":"jitternaut-mcp"}}}
+```
+
+The single tool, `review_timings`, takes `format` (`csv` or `json`) and
+`evidence` (up to 1 MiB of inline file contents). It accepts arrays of
+case names in `require_case`, `require_faster` and `require_tie`. Optional
+`margin`, `max_mean` and `max_p95` use percentages. `strict_order` defaults
+to true. The response includes `exit_code`, `verdict` and a text `report`
+truncated at 16,000 characters. Use the CLI for larger files or full output.
+
+The tool accepts no paths and runs no benchmark code. Your client may
+share tool input or output with a model provider. Remove sensitive
+identifiers before using it. For agents with shell access, the
+[review skill](skills/jitternaut/SKILL.md) also works with the CLI alone.

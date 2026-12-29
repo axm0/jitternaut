@@ -5,7 +5,16 @@ import math
 import subprocess
 import sys
 
-from evidence import parse
+if __package__:
+    from . import guardrails
+    from .evidence import parse
+else:
+    import guardrails
+    from evidence import parse
+
+import_blocks = guardrails.import_blocks
+import_timings = guardrails.import_timings
+measurement_plan = guardrails.measurement_plan
 
 
 def middle(ordered):
@@ -230,6 +239,8 @@ def render(report):
         print(
             f"| {row['name']} | {row['times']} | {cell(row['control'])} | {cell(row['vs_fastest'])} | {cell(row['vs_slowest'])} | {row['verdict']} |"
         )
+    for warning in report.get("warnings", []):
+        print(f"Warning: {warning}")
     for row in report["cases"]:
         print(
             f"\n{row['name']} control disagreement p90 {row['p90_disagreement']:.2f}%, {row['outside']}/{n} outside margin."
@@ -237,6 +248,15 @@ def render(report):
         print(
             f"Candidate exceeded both baselines by more than the margin in {row['slow_blocks']}/{n} blocks. Worst change vs slower baseline {row['worst_change']:+.2f}%."
         )
+        if "latency" in row:
+            stats = row["latency"]
+            print(f"Observed mean {stats['mean']:+.2f}% vs better baseline mean.")
+            if stats["p95"] is not None:
+                print(f"Observed p95 {stats['p95']:+.2f}% vs better baseline p95.")
+            for stat in ("mean", "p95"):
+                limit = stats[f"max_{stat}"]
+                if limit is not None:
+                    print(f"Maximum {stat} increase {limit:g}%.")
         if "order" in row:
             info = row["order"]
             positions = " / ".join(f"{v:+.2f}%" for v in info["positions"])
@@ -250,8 +270,7 @@ def render(report):
                 "Review required. More than 10% of blocks exceeded the margin or at least one took twice as long as both baselines."
             )
         if row["unstable_interval"] or row["unstable_spread"]:
-            print("Warning: noisy control.")
-            if row["verdict"] == "faster":
+            if row["verdict"] == "faster" and not report["exit"]:
                 print(
                     "Speedup accepted despite noise. The interval clears the margin against the faster baseline in each block."
                 )
@@ -273,7 +292,18 @@ def render(report):
 
 
 def compare(
-    samples, margin, *, faster=(), required=(), ties=(), engine=None, orders=None
+    samples,
+    margin,
+    *,
+    faster=(),
+    required=(),
+    ties=(),
+    engine=None,
+    orders=None,
+    max_mean=None,
+    max_p95=None,
+    strict_order=False,
+    return_report=False,
 ):
     if engine == "":
         raise ValueError("empty engine path")
@@ -310,14 +340,48 @@ def compare(
         study["cases"].append(
             {"name": str(name), "blocks": list(zip(*series, strict=True))}
         )
-    report = native(study, engine) if engine is not None else reference(study)
-    for row, series, case in zip(
-        report["cases"], sorted(samples.items()), study["cases"], strict=True
+    measurement_plan(len(samples), max_mean=max_mean, max_p95=max_p95)
+    if strict_order and orders is None:
+        raise ValueError("strict order requires execution order metadata")
+    if isinstance(orders, dict) and set(orders) != names:
+        raise ValueError("order metadata does not match cases")
+    result = native(study, engine) if engine is not None else reference(study)
+    warnings = result["warnings"] = []
+    if orders is None:
+        warnings.append(
+            "Execution order unknown. Position effects may bias this comparison."
+        )
+    for row, (_, series), case in zip(
+        result["cases"], sorted(samples.items()), study["cases"], strict=True
     ):
+        name = row["name"]
         if orders is not None:
-            row["order"] = order_diagnostics(case["blocks"], orders)
-        row["times"] = " / ".join(f"{middle(sorted(x)):.5g}" for x in series[1])
-    return render(report)
+            sequence = orders[name] if isinstance(orders, dict) else orders
+            guardrails.validate_orders(sequence, count)
+            row["order"] = order_diagnostics(case["blocks"], sequence)
+        row["times"] = " / ".join(f"{middle(sorted(x)):.5g}" for x in series)
+        row["median_verdict"] = row["verdict"]
+        stats = row["latency"] = guardrails.latency(series, max_mean, max_p95)
+        if stats["failed"]:
+            result["exit"] = 1
+            row["verdict"] = "latency regression"
+            warnings.append(f"{name}: exceeded {', '.join(stats['failed'])} budget.")
+        elif stats["insufficient"]:
+            result["exit"] = result["exit"] or 2
+            if row["verdict"] != "slower":
+                row["verdict"] = "insufficient p95 data"
+            warnings.append(
+                f"{name}: p95 budget requires at least {guardrails.P95_MIN} blocks."
+            )
+        if row["unstable_interval"] or row["unstable_spread"]:
+            warnings.append(f"{name}: noisy control.")
+        for metric in ("mean", "p95"):
+            value = stats[metric]
+            if value is not None and value > margin and metric not in stats["failed"]:
+                warnings.append(
+                    f"{name}: observed {metric} rose {value:.2f}% vs better baseline."
+                )
+    return result if return_report else render(result)
 
 
 def plan_criteria(plan, requested, *, collecting=False, names=None):
@@ -345,6 +409,29 @@ def plan_criteria(plan, requested, *, collecting=False, names=None):
         policy[key] = sorted(combined)
     if set(policy["ties"]).intersection(policy["faster"]):
         raise ValueError("a case cannot require both a speedup and a tie")
+    saved_limits = plan.get("latency", {})
+    keys = ("max_mean", "max_p95")
+    if not isinstance(saved_limits, dict) or saved_limits.keys() - set(keys):
+        raise ValueError("invalid latency limits")
+    requested_limits = {k: requested.get(k) for k in keys}
+    measurement_plan(1, **saved_limits)
+    measurement_plan(1, **requested_limits)
+    limits = {}
+    for k in keys:
+        values = [
+            val for val in (saved_limits.get(k), requested.get(k)) if val is not None
+        ]
+        if values:
+            limits[k] = min(values)
     if collecting:
+        minimum = measurement_plan(len(names) if names else 1, **limits)[
+            "balanced_blocks"
+        ]
+        if plan["blocks"] < minimum:
+            raise ValueError(
+                f"measurement plan requires at least {minimum} balanced blocks"
+            )
         plan["criteria"] = policy
-    return {**requested, **policy}
+        if limits:
+            plan["latency"] = limits
+    return {**requested, **policy, **limits}

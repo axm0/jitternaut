@@ -11,9 +11,35 @@ import subprocess
 import sys
 from pathlib import Path
 
-import persistent
-from evidence import parse
-from timing import compare, plan_criteria
+if __package__:
+    from . import hf_runs, persistent, presentation, timing
+    from .compare_api import compare
+    from .evidence import parse
+    from .hf_audit import audit_hf
+    from .timing import plan_criteria
+else:
+    import hf_runs
+    import persistent
+    import presentation
+    import timing
+    from compare_api import compare
+    from evidence import parse
+    from hf_audit import audit_hf
+    from timing import plan_criteria
+
+__all__ = ["compare", "schedule"]
+__version__ = "0.2.0"
+
+
+def evaluate(samples, margin, *, brief=False, card=None, **criteria):
+    result = timing.compare(samples, margin, **criteria, return_report=True)
+    if card is not None:
+        presentation.card(result, card)
+    presentation.display(result, brief)
+    if not brief:
+        timing.render(result)
+    return result["exit"]
+
 
 STAGES = ["0_naive", "1_coalesced", "2_smem_tiled", "3_reg_tiled", "4_vectorized"]
 SIZES = (1024, 2048, 4096)
@@ -175,7 +201,7 @@ def collect(args, **criteria):
     require(digest(root / "plan.json") == plan_id, "plan changed during collection")
     (root / "complete").write_text(seal)
     if runner is not None:
-        return compare(
+        return evaluate(
             samples, plan["margin"], orders=[roles for _, roles in orders], **criteria
         )
     return review(root, **criteria)
@@ -261,7 +287,7 @@ def review(root, *, margin=None, **criteria):
         samples = persistent.read(root, p, orders, ROLES)
         if samples is None:
             return 1
-        return compare(
+        return evaluate(
             samples, p["margin"], orders=[roles for _, roles in orders], **criteria
         )
     lines = (root / "order.jsonl").read_text().splitlines()
@@ -315,59 +341,39 @@ def review(root, *, margin=None, **criteria):
         print(f"Numerical check failed. Failed output checks: {failures}.")
         return 1
     print("Reported output checks passed for all stages under test.")
-    return compare(
+    return evaluate(
         samples, p["margin"], orders=[roles for _, roles in orders], **criteria
     )
 
 
 def read_blocks(path):
-    """Import a long-form CSV. A block id identifies one run of every case."""
-    fields = {"case", "block", "role", "input", "setup", "ms"}
-    data = {}
-    blocks = set()
-    cases = set()
-    inputs = {}
-    setups = set()
-    with path.open(newline="") as f:
-        reader = csv.DictReader(f, strict=True)
-        header = reader.fieldnames or []
-        require(
-            set(header) == fields and len(header) == len(fields),
-            "expected case, block, role, input, setup, ms",
-        )
-        for row in reader:
-            require(
-                None not in row and all(v and v.strip() == v for v in row.values()),
-                f"invalid row at line {reader.line_num}",
-            )
-            case, block, role = row["case"], row["block"], row["role"]
-            require(role in ROLES, f"unexpected role {role}")
-            key = case, block, role
-            require(key not in data, f"duplicate measurement {key}")
-            require(
-                inputs.setdefault((case, block), row["input"]) == row["input"],
-                f"input mismatch for {case}, block {block}",
-            )
-            data[key] = float(row["ms"])
-            cases.add(case)
-            blocks.add(block)
-            setups.add(row["setup"])
-    require(len(setups) == 1, "need one consistent setup")
-    require(
-        len(data) == len(blocks) * len(cases) * len(ROLES),
-        "missing measurement in paired grid",
+    return timing.import_blocks(path)[0]
+
+
+def output_options(cmd):
+    cmd.add_argument("--brief", action="store_true", help="short timing summary")
+    cmd.add_argument(
+        "--card", type=Path, metavar="FILE.svg", help="save a new timing card"
     )
-    order = sorted(blocks)
-    return {
-        case: tuple([data[case, i, role] for i in order] for role in ROLES)
-        for case in cases
-    }
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--version", action="version", version=__version__)
     sub = ap.add_subparsers(dest="action", required=True)
-    sub.add_parser("demo", help="replay recorded RTX 4060 Ti timings offline")
+    output_options(
+        sub.add_parser("demo", help="replay recorded RTX 4060 Ti timings offline")
+    )
+    sub.add_parser(
+        "order-demo", help="replay identical GPU work with two labelings (exit 2)"
+    )
+    plan = sub.add_parser(
+        "plan", help="estimate measurement count and time before running"
+    )
+    plan.add_argument("--cases", type=int, required=True)
+    plan.add_argument("--ms-per-run", type=float)
+    plan.add_argument("--max-mean", type=float)
+    plan.add_argument("--max-p95", type=float)
     sub.add_parser("audit").add_argument("file", type=Path)
     review_cmd = sub.add_parser("review")
     review_cmd.add_argument("directory", type=Path)
@@ -428,9 +434,23 @@ def main():
         "margin": 2.0,
     }.items():
         c.add_argument("--" + name, type=type(default), default=default)
-    import hf_runs
+    for cmd in (b, k):
+        cmd.add_argument(
+            "--strict-order",
+            action="store_true",
+            help="require balanced execution positions",
+        )
 
     for cmd in (c, b, k, review_cmd, *hf_runs.register(sub)):
+        output_options(cmd)
+        cmd.add_argument(
+            "--max-mean", type=float, help="maximum observed mean increase (%%)"
+        )
+        cmd.add_argument(
+            "--max-p95",
+            type=float,
+            help="maximum observed p95 increase (%%), 100+ blocks",
+        )
         cmd.add_argument(
             "--engine", help="path to a trusted Jitternaut Rust executable"
         )
@@ -456,22 +476,54 @@ def main():
             help="require coverage of this case, repeatable",
         )
     args = ap.parse_args()
-    if args.action == "demo":
+    if args.action == "plan":
+        plan = timing.measurement_plan(
+            args.cases,
+            max_mean=args.max_mean,
+            max_p95=args.max_p95,
+            ms_per_run=args.ms_per_run,
+        )
+        print(
+            f"Minimum {plan['minimum_blocks']} blocks. Balanced design uses {plan['balanced_blocks']} blocks per case and {plan['measurements']} total measurements."
+        )
+        if plan["seconds"] is not None:
+            print(
+                f"Estimated timed work {plan['seconds']:.3g} s, excluding warmup, checks and setup."
+            )
+        print(
+            "This is the minimum for the policy, not a guarantee of statistical power."
+        )
+        return 0
+    if args.action in ("demo", "order-demo"):
         from zipfile import ZipFile
         from zipimport import zipimporter
 
-        fixture = "examples/rtx4060ti.json"
+        fixture = (
+            "examples/rtx4060ti.json"
+            if args.action == "demo"
+            else "calibration/order_bias.csv"
+        )
         if isinstance(__loader__, zipimporter):
             with ZipFile(__loader__.archive) as bundle:
                 text = bundle.read(fixture).decode()
         else:
             text = (Path(__file__).resolve().parent / fixture).read_text()
-        print("Recorded RTX 4060 Ti timings only. No GPU or correctness test runs here.")
+        if args.action == "order-demo":
+            if __package__:
+                from .order_demo import replay
+            else:
+                from order_demo import replay
+            return replay(text)
+        print(
+            "Recorded RTX 4060 Ti timings only. No GPU or correctness test runs here."
+        )
         data = parse(text)
-        return compare(
+        return evaluate(
             {name: tuple(case[key] for key in ROLES) for name, case in data.items()},
             2.0,
             faster=("1024", "2048"),
+            brief=args.brief,
+            card=args.card,
         )
     if args.action in ("collect", "blocks", "timings", "review", "hf-run", "hf-review"):
         criteria = {
@@ -479,28 +531,26 @@ def main():
             "required": args.require_case,
             "ties": args.require_tie,
             "engine": args.engine,
+            "max_mean": args.max_mean,
+            "max_p95": args.max_p95,
+            "brief": args.brief,
+            "card": args.card,
         }
     if args.action in ("hf-run", "hf-review"):
-        return hf_runs.run_hf(args, schedule, compare, digest, **criteria)
+        return hf_runs.run_hf(args, schedule, evaluate, digest, **criteria)
     if args.action == "hf":
-        from hf_audit import audit_hf
-
         return audit_hf(args.base, args.candidate, args.threshold)
-    if args.action == "blocks":
-        samples = read_blocks(args.file)
-        print(
-            "Timing only, in milliseconds. Paired by block ID, with matching setup and input labels."
-        )
-        return compare(samples, args.margin, **criteria)
-    if args.action == "timings":
-        raw = parse(args.file.read_text())
-        require(len(set(args.keys)) == 3, "need three distinct keys")
-        print("Timing only. Assumes matching block order in the supplied arrays.")
-        return compare(
-            {k: tuple(v[key] for key in args.keys) for k, v in raw.items()},
-            args.margin,
-            **criteria,
-        )
+    if args.action in ("blocks", "timings"):
+        if args.action == "blocks":
+            samples, orders = timing.import_blocks(
+                args.file, strict_order=args.strict_order
+            )
+        else:
+            samples, orders = timing.import_timings(
+                parse(args.file.read_text()), args.keys, strict_order=args.strict_order
+            )
+        print("Timing only, in milliseconds. Check output correctness separately.")
+        return evaluate(samples, args.margin, orders=orders, **criteria)
     if args.action == "collect":
         if args.iterations_by_size is not None:
             args.iterations = args.iterations_by_size
@@ -510,7 +560,7 @@ def main():
     return audit(args.file)
 
 
-if __name__ == "__main__":
+def cli():
     try:
         sys.exit(main())
     except (
@@ -525,3 +575,7 @@ if __name__ == "__main__":
     ) as e:
         print(f"Invalid evidence: {e}", file=sys.stderr)
         sys.exit(2)
+
+
+if __name__ == "__main__":
+    cli()

@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jitternaut"
+version = "0.2.0"
+description = "Compare kernel timings against randomized, repeated baselines"
+requires-python = ">=3.11"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.30,<2"]
+
+[project.scripts]
+jitternaut = "jitternaut:cli"
+jitternaut-mcp = "jitternaut.jitternaut_mcp:main"
+
+[project.urls]
+Repository = "https://github.com/axm0/jitternaut"
+
+[tool.hatch.build.targets.sdist]
+include = ["/*.py", "/calibration/order_bias.csv", "/examples/rtx4060ti.json", "/README.md", "/LICENSE", "/pyproject.toml"]
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+
+[tool.hatch.build.targets.wheel.force-include]
+"jitternaut.py" = "jitternaut/__init__.py"
+"__main__.py" = "jitternaut/__main__.py"
+"compare_api.py" = "jitternaut/compare_api.py"
+"guardrails.py" = "jitternaut/guardrails.py"
+"evidence.py" = "jitternaut/evidence.py"
+"persistent.py" = "jitternaut/persistent.py"
+"hf_runs.py" = "jitternaut/hf_runs.py"
+"hf_audit.py" = "jitternaut/hf_audit.py"
+"timing.py" = "jitternaut/timing.py"
+"presentation.py" = "jitternaut/presentation.py"
+"action_review.py" = "jitternaut/action_review.py"
+"jitternaut_mcp.py" = "jitternaut/jitternaut_mcp.py"
+"examples/rtx4060ti.json" = "jitternaut/examples/rtx4060ti.json"
+"order_demo.py" = "jitternaut/order_demo.py"
+"calibration/order_bias.csv" = "jitternaut/calibration/order_bias.csv"
