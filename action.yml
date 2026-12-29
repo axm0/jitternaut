@@ -1,4 +1,4 @@
-name: KernelPair offline review
+name: Jitternaut offline review
 description: Check precomputed HF or native GEMM timing blocks without launching the benchmark
 inputs:
   format:
@@ -25,10 +25,10 @@ runs:
     - name: Review recorded timings
       shell: bash
       env:
-        KP_FORMAT: ${{ inputs.format }}
-        KP_DIR: ${{ inputs.directory }}
-        KP_MARGIN: ${{ inputs.margin }}
-        KP_TARGETS: ${{ inputs.require-faster }}
-        KP_TIES: ${{ inputs.require-tie }}
-        KP_REQUIRED: ${{ inputs.require-case }}
+        JITTERNAUT_FORMAT: ${{ inputs.format }}
+        JITTERNAUT_DIR: ${{ inputs.directory }}
+        JITTERNAUT_MARGIN: ${{ inputs.margin }}
+        JITTERNAUT_TARGETS: ${{ inputs.require-faster }}
+        JITTERNAUT_TIES: ${{ inputs.require-tie }}
+        JITTERNAUT_REQUIRED: ${{ inputs.require-case }}
       run: python3 -I "$GITHUB_ACTION_PATH/action_review.py"

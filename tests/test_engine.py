@@ -1,4 +1,4 @@
-"""Cross-check the native binary when KERNELPAIR_TEST_ENGINE is set."""
+"""Cross-check the native binary when JITTERNAUT_TEST_ENGINE is set."""
 
 import os
 import random
@@ -6,10 +6,10 @@ import unittest
 
 from timing import native, reference
 
-ENGINE = os.getenv("KERNELPAIR_TEST_ENGINE")
+ENGINE = os.getenv("JITTERNAUT_TEST_ENGINE")
 
 
-@unittest.skipUnless(ENGINE, "set KERNELPAIR_TEST_ENGINE to test the Rust binary")
+@unittest.skipUnless(ENGINE, "set JITTERNAUT_TEST_ENGINE to test the Rust binary")
 class Engine(unittest.TestCase):
     def test_randomized(self):
         rng = random.Random(104)

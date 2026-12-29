@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import kernelpair as k
+import jitternaut as k
 from timing import interval
 
 FIXTURE = Path(__file__).resolve().parents[1] / "examples" / "gemm.csv"
@@ -101,7 +101,7 @@ class TestPair(unittest.TestCase):
                 line
                 for line in data[1:]
                 if line.split(",")[1] in (stage, "5_cublas")
-                and line.split(",")[2] in ("1024", "2048")
+                and line.split(",")[2] in cmd[cmd.index("--sizes") + 1].split(",")
             ]
             lines[0] += ",timed_rel_fro_err,timed_max_abs_err"
             lines[1:] = [line + ",1e-6,2e-5" for line in lines[1:]]
@@ -110,6 +110,28 @@ class TestPair(unittest.TestCase):
 
         with patch.object(k.subprocess, "run", side_effect=mock):
             return k.collect(self.args, **criteria)
+
+    def test_size_specific_schedule(self):
+        self.args.iterations = [256, 32]
+        self.assertEqual(self.run_fixture(), 0)
+        plan = json.loads((self.folder / "plan.json").read_text())
+        self.assertEqual(plan["iterations"], [256, 32])
+        rows = list(k.observations(plan))
+        self.assertEqual(len(rows), 72)
+        for i, role, sizes, count, name in rows:
+            self.assertEqual(count, {1024: 256, 2048: 32}[sizes[0]])
+            self.assertTrue((self.folder / name).is_file())
+        self.assertEqual(k.review(self.folder), 0)
+        (self.folder / rows[-1][-1]).unlink()
+        with self.assertRaisesRegex(ValueError, "missing CSV"):
+            k.review(self.folder)
+
+    def test_bad_counts_before_collection(self):
+        for counts in ([20], [20, 0], [20, 100001], [20, True], [10, 20, 30]):
+            self.args.iterations = counts
+            with self.assertRaises(ValueError):
+                k.collect(self.args)
+            self.assertFalse(self.folder.exists())
 
     def test_native_wrong_answer(self):
         with patch.object(

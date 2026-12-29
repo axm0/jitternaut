@@ -7,8 +7,8 @@ Use two trusted local builds with the same benchmark scripts, parameters,
 seed and environment. The runner executes both directories' code.
 
 ```sh
-python3 kernelpair.py hf-run runs/test ./old ./new --blocks 24 --seed 42
-python3 kernelpair.py hf-review runs/test --require-faster Trial.relu
+python3 jitternaut.py hf-run runs/test ./old ./new --blocks 24 --seed 42
+python3 jitternaut.py hf-review runs/test --require-faster Trial.relu
 ```
 
 The first command creates a new directory. Omit the seed for a fresh random
@@ -59,9 +59,9 @@ margin to match the saved plan. The dispatch workflow defaults to 2%. Enter the 
 Local replay uses the stored value unless you explicitly require a match.
 For older Hugging Face plans without a margin, local replay defaults to 2%.
 The composite action in action.yml replays saved evidence on Linux with
-Python 3.11+. Use a trusted checkout of KernelPair and keep downloaded
+Python 3.11+. Use a trusted checkout of Jitternaut and keep downloaded
 evidence outside the checkout. The manually dispatched workflow in
-.github/workflows/review.yml reads an artifact named kernelpair-evidence
+.github/workflows/review.yml reads an artifact named jitternaut-evidence
 from a previous run in the same repository. Set the run ID and optional
 target workload. Only a passing review succeeds. See the job summary for details.
 
@@ -72,7 +72,7 @@ even when a noisy result caused a nonzero exit.
 - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
   if: always() && hashFiles('runs/test/complete.json') != ''
   with:
-    name: kernelpair-evidence
+    name: jitternaut-evidence
     path: runs/test/
     if-no-files-found: error
 ```

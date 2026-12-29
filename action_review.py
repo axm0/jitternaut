@@ -19,32 +19,32 @@ def summary_text(report):
 
 
 def main():
-    kind = os.environ.get("KP_FORMAT", "hf")
+    kind = os.environ.get("JITTERNAUT_FORMAT", "hf")
     if kind not in ("hf", "gemm"):
         print("Expected hf or gemm evidence.")
         return 2
     args = [
         "review" if kind == "gemm" else "hf-review",
-        "--margin=" + os.environ["KP_MARGIN"],
+        "--margin=" + os.environ["JITTERNAUT_MARGIN"],
     ]
     for key, flag in (
-        ("KP_TARGETS", "--require-faster"),
-        ("KP_TIES", "--require-tie"),
-        ("KP_REQUIRED", "--require-case"),
+        ("JITTERNAUT_TARGETS", "--require-faster"),
+        ("JITTERNAUT_TIES", "--require-tie"),
+        ("JITTERNAUT_REQUIRED", "--require-case"),
     ):
         args.extend(
             flag + "=" + name.strip()
             for name in os.environ.get(key, "").splitlines()
             if name.strip()
         )
-    args.extend(["--", os.environ["KP_DIR"]])
+    args.extend(["--", os.environ["JITTERNAUT_DIR"]])
     root = Path(__file__).resolve().parent
     proc = subprocess.run(
         [
             sys.executable,
             "-I",
             "-c",
-            "import sys;sys.path.insert(0,sys.argv.pop(1));import runpy;runpy.run_module('kernelpair',run_name='__main__')",
+            "import sys;sys.path.insert(0,sys.argv.pop(1));import runpy;runpy.run_module('jitternaut',run_name='__main__')",
             str(root),
             *args,
         ],
@@ -57,8 +57,8 @@ def main():
     report = proc.stdout + proc.stderr
     status = {0: "Passed", 1: "Regression or failed check"}.get(code, "Review required")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-        f.write(f"## KernelPair — {status}\n\n<pre>{summary_text(report)}</pre>\n")
-    print("KernelPair — " + status + ". See the job summary.")
+        f.write(f"## Jitternaut — {status}\n\n<pre>{summary_text(report)}</pre>\n")
+    print("Jitternaut — " + status + ". See the job summary.")
     return code
 
 

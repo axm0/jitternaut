@@ -1,4 +1,4 @@
-# KernelPair pilot
+# Jitternaut architecture
 
 ## The reviewer's question
 
@@ -66,7 +66,7 @@ unit and one block ID. Producers align and validate IDs before conversion.
 The following command produces a complete example.
 
 ```sh
-python3 -c 'import json; print(json.dumps({"schema":2,"margin":2,"required":[],"faster":["x"],"cases":[{"name":"x","blocks":[[100,100,80]]*24}]}))' | target/release/kernelpair
+python3 -c 'import json; print(json.dumps({"schema":2,"margin":2,"required":[],"faster":["x"],"cases":[{"name":"x","blocks":[[100,100,80]]*24}]}))' | target/release/jitternaut
 ```
 
 The JSON response includes the three intervals per case, control diagnostics,

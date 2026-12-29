@@ -1,4 +1,4 @@
-use kernelpair::{Case, Study, evaluate};
+use jitternaut::{Case, Study, evaluate};
 
 fn study(n: usize, row: [f64; 3]) -> Study {
     Study {

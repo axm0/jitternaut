@@ -4,7 +4,7 @@ import contextlib
 import io
 import unittest
 
-from kernelpair import schedule
+from jitternaut import schedule
 from timing import compare, order_diagnostics
 
 

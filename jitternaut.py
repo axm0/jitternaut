@@ -1,4 +1,4 @@
-"""Paired comparisons for cuda-gemm-study, plus timing-only replay."""
+"""Compare kernel timings against two baseline runs per block."""
 
 import argparse
 import csv
@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import persistent
 from evidence import parse
 from timing import compare, plan_criteria
 
@@ -98,12 +99,25 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def observations(plan):
+    """Keep the same randomized role order for every size within each block."""
+    sizes, counts = plan["sizes"], plan["iterations"]
+    for i, order in schedule(plan["blocks"], plan["seed"]):
+        if plan["schema"] == 1:
+            for role in order:
+                yield i, role, sizes, counts, f"{i}-{role}.csv"
+        else:
+            for size, count in zip(sizes, counts, strict=True):
+                for role in order:
+                    yield i, role, [size], count, f"{i}-{role}-{size}.csv"
+
+
 def collect(args, **criteria):
     root = args.directory
     binaries = [args.base.resolve(strict=True), args.candidate.resolve(strict=True)]
     fingerprints = [digest(p) for p in binaries]
     plan = {
-        "schema": 1,
+        "schema": 2 if isinstance(args.iterations, list) else 1,
         "binaries": fingerprints,
         "stages": args.stages,
         "blocks": args.blocks,
@@ -114,6 +128,25 @@ def collect(args, **criteria):
         "max_abs": args.max_abs,
         "setup": args.setup,
     }
+    runner = getattr(args, "persistent", None)
+    if runner is not None:
+        runner = runner.resolve(strict=True)
+        plan.update(
+            schema=3,
+            runner=digest(runner),
+            variants=args.variants or [0, 1],
+            build=persistent.identity(runner),
+            timeout=args.runner_timeout
+            if getattr(args, "runner_timeout", None) is not None
+            else 900,
+        )
+        if not isinstance(args.iterations, list):
+            plan["iterations"] = [args.iterations] * len(args.sizes)
+    elif (
+        getattr(args, "variants", None) is not None
+        or getattr(args, "runner_timeout", None) is not None
+    ):
+        raise ValueError("--variants and --runner-timeout require --persistent")
     validate(plan)
     criteria = plan_criteria(
         plan, criteria, collecting=True, names=set(map(str, plan["sizes"]))
@@ -122,41 +155,68 @@ def collect(args, **criteria):
     (root / "plan.json").write_text(json.dumps(plan, indent=2))
     log = root / "order.jsonl"
     plan_id = digest(root / "plan.json")
-    for i, order in schedule(args.blocks, args.seed):
-        for role in order:
-            idx = int(role == "candidate")
-            target = root / f"{i}-{role}.csv"
-            cmd = [
-                str(binaries[idx]),
-                "--sizes",
-                ",".join(map(str, args.sizes)),
-                "--stage",
-                str(args.stages[idx]),
-                "--iters",
-                str(args.iterations),
-                "--csv",
-                str(target),
-            ]
-            try:
-                subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, timeout=300)
-            except subprocess.CalledProcessError as exc:
-                if exc.returncode != 3:
-                    raise
-                print(f"Numerical check failed in {target.name}. Collection stopped.")
-                return 1
-            if i == 0:
-                read_csv(target, require_timed=True)
-            with log.open("a") as f:
-                print(json.dumps([i, role, digest(target)]), file=f)
-    require([digest(p) for p in binaries] == fingerprints, "binary changed during run")
+    if runner is not None:
+        orders = list(schedule(plan["blocks"], plan["seed"]))
+        if not persistent.run(root, plan, runner, orders, ROLES):
+            return 1
+        require(digest(runner) == plan["runner"], "runner changed during run")
+        seal = persistent.seal(root, plan_id, plan["sizes"])
+        samples = persistent.read(root, plan, orders, ROLES)
+        if samples is None:
+            return 1
+    else:
+        if not collect_processes(root, plan, binaries, log):
+            return 1
+        seal = plan_id
+    require(
+        [digest(p) for p in binaries] == fingerprints,
+        "binary or source changed during run",
+    )
     require(digest(root / "plan.json") == plan_id, "plan changed during collection")
-    (root / "complete").write_text(plan_id)
+    (root / "complete").write_text(seal)
+    if runner is not None:
+        return compare(
+            samples, plan["margin"], orders=[roles for _, roles in orders], **criteria
+        )
     return review(root, **criteria)
+
+
+def collect_processes(root, plan, binaries, log):
+    for i, role, sizes, count, name in observations(plan):
+        idx = int(role == "candidate")
+        target = root / name
+        cmd = [
+            str(binaries[idx]),
+            "--sizes",
+            ",".join(map(str, sizes)),
+            "--stage",
+            str(plan["stages"][idx]),
+            "--iters",
+            str(count),
+            "--csv",
+            str(target),
+        ]
+        try:
+            subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, timeout=300)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode != 3:
+                raise
+            print(f"Numerical check failed in {target.name}. Collection stopped.")
+            return False
+        if i == 0:
+            read_csv(target, require_timed=True)
+        with log.open("a") as f:
+            print(json.dumps([i, role, digest(target)]), file=f)
+    return True
 
 
 def validate(p):
     require(
-        p["schema"] == 1 and len(p["binaries"]) == 2 and p["setup"].strip(), "bad plan"
+        type(p["schema"]) is int
+        and p["schema"] in (1, 2, 3)
+        and len(p["binaries"]) == 2
+        and p["setup"].strip(),
+        "bad plan",
     )
     require(
         len(p["stages"]) == 2
@@ -166,12 +226,18 @@ def validate(p):
     require(
         p["sizes"]
         and len(set(p["sizes"])) == len(p["sizes"])
-        and all(n in SIZES for n in p["sizes"]),
+        and all(type(n) is int and n in SIZES for n in p["sizes"]),
         "use distinct supported sizes",
     )
     require(0 not in p["stages"] or 4096 not in p["sizes"], "naive stage skips 4096")
+    if p["schema"] == 3:
+        persistent.validate(p)
+    counts = p["iterations"] if p["schema"] != 1 else [p["iterations"]]
     require(
-        12 <= p["blocks"] <= 1000 and 0 < p["iterations"] <= 100000,
+        12 <= p["blocks"] <= 1000
+        and isinstance(counts, list)
+        and len(counts) == (len(p["sizes"]) if p["schema"] != 1 else 1)
+        and all(type(n) is int and 0 < n <= 100000 for n in counts),
         "bad block/iteration count",
     )
     require(p["blocks"] % 6 == 0, "use a multiple of 6 blocks for balanced ordering")
@@ -179,23 +245,30 @@ def validate(p):
 
 
 def review(root, *, margin=None, **criteria):
-    require(
-        (root / "complete").read_text() == digest(root / "plan.json"),
-        "plan changed or run incomplete",
-    )
-    p = parse((root / "plan.json").read_text())
+    raw = (root / "plan.json").read_bytes()
+    plan_id = hashlib.sha256(raw).hexdigest()
+    p = parse(raw.decode())
     validate(p)
+    seal = persistent.seal(root, plan_id, p["sizes"]) if p["schema"] == 3 else plan_id
+    require((root / "complete").read_text() == seal, "plan changed or run incomplete")
     criteria = plan_criteria(p, criteria, names=set(map(str, p["sizes"])))
     require(
         margin is None or margin == p["margin"],
         "requested margin differs from the collection plan",
     )
-    lines = (root / "order.jsonl").read_text().splitlines()
     orders = list(schedule(p["blocks"], p["seed"]))
-    expected = [(i, r) for i, order in orders for r in order]
+    if p["schema"] == 3:
+        samples = persistent.read(root, p, orders, ROLES)
+        if samples is None:
+            return 1
+        return compare(
+            samples, p["margin"], orders=[roles for _, roles in orders], **criteria
+        )
+    lines = (root / "order.jsonl").read_text().splitlines()
+    expected = list(observations(p))
     require(len(lines) == len(expected), "incomplete or extra observations")
     require(
-        {f.name for f in root.glob("*.csv")} == {f"{i}-{r}.csv" for i, r in expected},
+        {f.name for f in root.glob("*.csv")} == {obs[-1] for obs in expected},
         "extra or missing CSV",
     )
     samples = {n: [[], [], []] for n in p["sizes"]}
@@ -203,8 +276,8 @@ def review(root, *, margin=None, **criteria):
     failures = 0
     worst = {}
     exact = set()
-    for (i, role), line in zip(expected, lines):
-        path = root / f"{i}-{role}.csv"
+    for (i, role, sizes, _, name), line in zip(expected, lines):
+        path = root / name
         require(
             parse(line) == [i, role, digest(path)],
             f"order or file changed at {path}",
@@ -212,10 +285,10 @@ def review(root, *, margin=None, **criteria):
         stage = STAGES[p["stages"][int(role == "candidate")]]
         data = read_csv(path, require_timed=True)
         require(
-            set(data) == {((n, n, n), s) for n in samples for s in (stage, "5_cublas")},
+            set(data) == {((n, n, n), s) for n in sizes for s in (stage, "5_cublas")},
             f"{path}: wrong stages or shape coverage",
         )
-        for n in samples:
+        for n in sizes:
             ms, checks, gpu = data[(n, n, n), stage]
             devices.add(gpu)
             for phase, (rel, absolute) in checks.items():
@@ -294,6 +367,7 @@ def read_blocks(path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="action", required=True)
+    sub.add_parser("demo", help="replay recorded RTX 4060 Ti timings offline")
     sub.add_parser("audit").add_argument("file", type=Path)
     review_cmd = sub.add_parser("review")
     review_cmd.add_argument("directory", type=Path)
@@ -318,12 +392,37 @@ def main():
     c = sub.add_parser("collect")
     for key in ("directory", "base", "candidate"):
         c.add_argument(key, type=Path)
+    c.add_argument(
+        "--persistent",
+        type=Path,
+        metavar="RUNNER",
+        help="use a combined CUDA runner with two kernels.cu source paths",
+    )
+    c.add_argument(
+        "--variants",
+        type=int,
+        nargs=2,
+        choices=(0, 1),
+        help="source slots for baseline and candidate (default 0 1)",
+    )
+    c.add_argument(
+        "--runner-timeout",
+        type=int,
+        help="persistent timeout per size in seconds (default 900)",
+    )
     c.add_argument("--stages", type=int, nargs=2, required=True)
     c.add_argument("--setup", required=True)
     c.add_argument("--max-abs", type=float, required=True)
     c.add_argument("--sizes", type=int, nargs="+", default=list(SIZES))
+    counts = c.add_mutually_exclusive_group()
+    counts.add_argument("--iterations", type=int, default=20)
+    counts.add_argument(
+        "--iterations-by-size",
+        type=int,
+        nargs="+",
+        help="one fixed launch count per size in --sizes order, each size timed separately",
+    )
     for name, default in {
-        "iterations": 20,
         "blocks": 24,
         "seed": 42,
         "margin": 2.0,
@@ -333,7 +432,7 @@ def main():
 
     for cmd in (c, b, k, review_cmd, *hf_runs.register(sub)):
         cmd.add_argument(
-            "--engine", help="path to a trusted KernelPair Rust executable"
+            "--engine", help="path to a trusted Jitternaut Rust executable"
         )
         cmd.add_argument(
             "--require-faster",
@@ -357,6 +456,23 @@ def main():
             help="require coverage of this case, repeatable",
         )
     args = ap.parse_args()
+    if args.action == "demo":
+        from zipfile import ZipFile
+        from zipimport import zipimporter
+
+        fixture = "examples/rtx4060ti.json"
+        if isinstance(__loader__, zipimporter):
+            with ZipFile(__loader__.archive) as bundle:
+                text = bundle.read(fixture).decode()
+        else:
+            text = (Path(__file__).resolve().parent / fixture).read_text()
+        print("Recorded RTX 4060 Ti timings only. No GPU or correctness test runs here.")
+        data = parse(text)
+        return compare(
+            {name: tuple(case[key] for key in ROLES) for name, case in data.items()},
+            2.0,
+            faster=("1024", "2048"),
+        )
     if args.action in ("collect", "blocks", "timings", "review", "hf-run", "hf-review"):
         criteria = {
             "faster": args.require_faster,
@@ -386,6 +502,8 @@ def main():
             **criteria,
         )
     if args.action == "collect":
+        if args.iterations_by_size is not None:
+            args.iterations = args.iterations_by_size
         return collect(args, **criteria)
     if args.action == "review":
         return review(args.directory, margin=args.margin, **criteria)

@@ -1,5 +1,5 @@
 //! Single-threaded calibration. Run with --release, redirect stdout to JSONL.
-use kernelpair::{Case, Study, evaluate};
+use jitternaut::{Case, Study, evaluate};
 use serde_json::json;
 use std::{hint::black_box, time::Instant};
 

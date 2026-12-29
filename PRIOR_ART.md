@@ -1,4 +1,4 @@
-# What would justify a separate project?
+# Related work
 
 [Hugging Face Kernels](https://github.com/huggingface/kernels/blob/main/docs/source/cli-benchmark.md)
 already compares saved runs. [Asterion](https://github.com/lehendo/asterion/blob/main/docs/measurement.md)
@@ -8,9 +8,11 @@ combines GPU correctness checks, paired timing, and per-case decisions.
 [Scrolls accelbench](https://github.com/ChaseHendrick/Scrolls/blob/main/docs/tools/accelbench.md)
 also checks a deliberately perturbed output.
 
-The question for this pilot is whether a reviewer can use an existing executable,
-save a small directory and reproduce a decision offline with no benchmark SDK.
-Before release, run the CUDA study on a quiet device, try identical binaries,
-a known optimization and a deliberately bad output, then port the adapter to a
-second native harness. If this takes more work than using an existing framework,
-keep it as a study helper.
+Jitternaut focuses on offline review. A contributor can collect randomized
+blocks on a GPU host, then a reviewer can check the run on a laptop or in
+CI. The second baseline makes drift visible. A replay checks the supplied
+measurements and cannot authenticate the machine that produced them.
+
+The [persistent CUDA adapter](adapters/PERSISTENT.md) targets one GEMM
+harness. For another harness, [import blocks](GUIDE.md#import-timings-from-another-harness)
+or use the [Hugging Face workflow](RERUN.md).

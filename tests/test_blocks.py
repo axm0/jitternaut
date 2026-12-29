@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import kernelpair as k
+import jitternaut as k
 
 
 class Blocks(unittest.TestCase):

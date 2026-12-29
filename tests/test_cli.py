@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = ROOT / "kernelpair.py"
+APP = ROOT / "jitternaut.py"
 
 
 def cli(*args):
@@ -65,10 +65,10 @@ fake,{stage},1024,1024,1024,{ms},0.000001,0.00002,0.000001,0.00002
 
             env = {
                 **os.environ,
-                "KP_DIR": str(job),
-                "KP_FORMAT": "gemm",
-                "KP_MARGIN": "2",
-                "KP_TARGETS": "1024",
+                "JITTERNAUT_DIR": str(job),
+                "JITTERNAUT_FORMAT": "gemm",
+                "JITTERNAUT_MARGIN": "2",
+                "JITTERNAUT_TARGETS": "1024",
                 "GITHUB_STEP_SUMMARY": str(root / "summary"),
             }
             cmd = [sys.executable, "-I", ROOT / "action_review.py"]
@@ -78,7 +78,7 @@ fake,{stage},1024,1024,1024,{ms},0.000001,0.00002,0.000001,0.00002
                 ).returncode,
                 0,
             )
-            env["KP_MARGIN"] = "5"
+            env["JITTERNAUT_MARGIN"] = "5"
             self.assertEqual(
                 subprocess.run(
                     cmd, env=env, check=False, capture_output=True

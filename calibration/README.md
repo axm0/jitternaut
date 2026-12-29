@@ -1,4 +1,6 @@
-# Can KernelPair see a small change?
+# Can Jitternaut see a small change?
+
+See the [persistent CUDA study](GPU.md) for real kernel edits and unchanged controls.
 
 On one M4 Max, a 5% work reduction was usually detectable. A 3% reduction
 was more sensitive to noise. Identifying a tie was much harder. Keep
