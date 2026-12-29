@@ -1,0 +1,47 @@
+name: Publish verified release to PyPI
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'axm0/jitternaut' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # Pin the reviewed GitHub release and manifest together for each release.
+      - name: Verify release files before upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: v0.2.0
+          MANIFEST: 077aac04014428ec306b121c51e67c71343682ad1de207c4d18b6b012fdc0e02
+        run: |
+          set -eu
+          gh release download "$RELEASE" -R "$GITHUB_REPOSITORY" -p SHA256SUMS -p '*.whl' -p '*.tar.gz' -p jitternaut.pyz
+          echo "$MANIFEST  SHA256SUMS" | sha256sum --check -
+          sha256sum --check SHA256SUMS
+          mkdir dist
+          mv "jitternaut-${RELEASE#v}-py3-none-any.whl" "jitternaut-${RELEASE#v}.tar.gz" dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+  verify:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Install from PyPI and replay both demos
+        run: |
+          set -eu
+          python3 -m venv smoke
+          for attempt in {1..12}; do
+            smoke/bin/pip install --no-cache-dir --index-url https://pypi.org/simple jitternaut==0.2.0 && break
+            sleep 10
+          done
+          smoke/bin/jitternaut demo --brief
+          status=0
+          smoke/bin/jitternaut order-demo > report.txt || status=$?
+          cat report.txt
+          test "$status" = 2
+          test "$(grep -c 'tail risk' report.txt)" = 9
